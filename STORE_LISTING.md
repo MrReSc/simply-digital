@@ -1,0 +1,52 @@
+# Store listing
+
+Name: **Simply Digital**
+
+Category: Daily
+
+Platform: Pebble Time 2 (Emery)
+
+## Short description
+
+A monochrome seven-segment clock with Health data and local sun times.
+
+## Description
+
+Simply Digital combines a large retro seven-segment clock with a clean
+black-and-white LCD layout and a rounded frame. It follows the watch's
+12/24-hour setting and displays the localized weekday and date with year.
+
+See battery charge, daily steps, current heart rate, sunrise and sunset at a
+glance. Missing values remain in fixed positions as dashes. The clock updates
+once per minute. There are no settings, accounts, ads or analytics.
+
+Health data stays on the watch. Sun times are calculated locally with SunCalc
+1.9.0, normally once per day, without web requests. Coordinates are not stored
+by the app. The phone's location provider may use GPS, Wi-Fi or cellular
+services. Sun times require a paired phone and location permission; they are
+approximate and may retain an earlier location until the next day. On days
+without both sun events, the fields show dashes. The clock works without
+location access.
+
+Independent watchface; not an official Casio, Pebble or Core Devices app.
+Developed with the assistance of coding AI.
+
+## Release notes — 1.0.0
+
+Initial release for Pebble Time 2 with a large seven-segment clock, battery
+level, date, Health data, locally calculated sun times and a monochrome rounded
+LCD layout.
+
+## Upload assets
+
+- `build/simply-digital.pbw`
+- `store-assets/icon_80x80.png`
+- `store-assets/icon_144x144.png`
+- `store-assets/emery_screenshot_24h.png`
+- `store-assets/emery_screenshot_12h.png`
+
+## Store URLs
+
+- Source: `https://github.com/MrReSc/simply-digital`
+- Privacy: `https://github.com/MrReSc/simply-digital/blob/main/PRIVACY.md`
+- Support: `https://github.com/MrReSc/simply-digital/issues`
