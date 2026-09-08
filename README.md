@@ -13,8 +13,12 @@ This watchface was developed with the assistance of coding AI.
 
 The clock updates once per minute and has no configuration page. Its 72 px
 Digital Numbers digits use compact spacing and a one-pixel horizontal overdraw
-for stronger segments. Small status values use Pebble's Gothic 18 Bold system
-font for better legibility.
+for stronger segments. Status values use Pebble's Gothic 24 Bold system font;
+long values fall back to Gothic 18 Bold so they remain fully visible. Crisp
+5 × 7 pixel labels, a bold pixel weekday, and a reversed `24H`/`AM`/`PM`
+indicator give the interface its 1980s instrument-LCD style.
+The three status rows use the same 32 px height and vertically balanced
+label/value groups.
 
 ## Build and install
 

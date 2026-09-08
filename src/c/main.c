@@ -9,14 +9,16 @@
 
 #define OUTER_MARGIN 4
 #define CONTENT_MARGIN 10
-#define STATUS_HEIGHT 28
+#define STATUS_HEIGHT 32
 #define HEADER_SEPARATOR_Y (OUTER_MARGIN + STATUS_HEIGHT + 1)
-#define FIRST_INFO_Y 166
-#define SECOND_INFO_Y (FIRST_INFO_Y + STATUS_HEIGHT + 1)
 #define INFO_HEIGHT STATUS_HEIGHT
 #define CELL_GAP 10
-#define ICON_SIZE 18
-#define ICON_TEXT_GAP 3
+#define ICON_SIZE 12
+#define INFO_VALUE_X_OFFSET 22
+#define DATE_VALUE_GAP 11
+#define PIXEL_GLYPH_WIDTH 5
+#define PIXEL_GLYPH_HEIGHT 7
+#define PIXEL_GLYPH_PITCH 6
 #define TIME_DIGIT_PITCH 44
 #define FRAME_RADIUS 8
 #define COLON_SIZE 6
@@ -39,8 +41,7 @@ static Layer *s_canvas_layer;
 static GFont s_time_font;
 static GFont s_header_font;
 static GFont s_info_font;
-static GFont s_weekday_font;
-static GFont s_ampm_font;
+static GFont s_info_font_large;
 
 static char s_time_buffer[5] = "0000";
 static char s_weekday_buffer[12] = "";
@@ -131,8 +132,8 @@ static void prv_update_clock_state(const struct tm *local_time) {
     if (hour == 0) {
       hour = 12;
     }
-    strftime(s_ampm_buffer, sizeof(s_ampm_buffer), "%p", local_time);
-    prv_uppercase_ascii(s_ampm_buffer);
+    snprintf(s_ampm_buffer, sizeof(s_ampm_buffer),
+             local_time->tm_hour < 12 ? "AM" : "PM");
   } else {
     s_ampm_buffer[0] = '\0';
   }
@@ -180,8 +181,101 @@ static void prv_update_health_state(void) {
 #endif
 }
 
-static int prv_text_y(GRect cell, GSize size, int optical_offset) {
-  return cell.origin.y + (cell.size.h - size.h) / 2 + optical_offset;
+typedef struct {
+  char character;
+  uint8_t rows[PIXEL_GLYPH_HEIGHT];
+} PixelGlyph;
+
+static const PixelGlyph PIXEL_GLYPHS[] = {
+  {'2', {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f}},
+  {'4', {0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02}},
+  {'A', {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}},
+  {'B', {0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e}},
+  {'C', {0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e}},
+  {'D', {0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}},
+  {'E', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f}},
+  {'F', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10}},
+  {'G', {0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f}},
+  {'H', {0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}},
+  {'I', {0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f}},
+  {'J', {0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c}},
+  {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
+  {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f}},
+  {'M', {0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11}},
+  {'N', {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
+  {'O', {0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}},
+  {'P', {0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10}},
+  {'Q', {0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d}},
+  {'R', {0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11}},
+  {'S', {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e}},
+  {'T', {0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
+  {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}},
+  {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04}},
+  {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a}},
+  {'X', {0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11}},
+  {'Y', {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04}},
+  {'Z', {0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f}},
+};
+
+static const uint8_t *prv_pixel_glyph_rows(char character) {
+  for (size_t i = 0; i < ARRAY_LENGTH(PIXEL_GLYPHS); ++i) {
+    if (PIXEL_GLYPHS[i].character == character) {
+      return PIXEL_GLYPHS[i].rows;
+    }
+  }
+  return NULL;
+}
+
+static int prv_pixel_text_width(const char *text) {
+  const size_t length = strlen(text);
+  return length == 0 ? 0 : (int)length * PIXEL_GLYPH_PITCH - 1;
+}
+
+static int prv_bold_pixel_text_width(const char *text) {
+  const size_t length = strlen(text);
+  return length == 0 ? 0 : (int)length * (PIXEL_GLYPH_PITCH + 1) - 1;
+}
+
+static void prv_draw_pixel_text(GContext *ctx, const char *text, GPoint origin,
+                                GColor color) {
+  graphics_context_set_fill_color(ctx, color);
+  for (size_t index = 0; text[index] != '\0'; ++index) {
+    const uint8_t *rows = prv_pixel_glyph_rows(text[index]);
+    if (!rows) {
+      continue;
+    }
+    for (int row = 0; row < PIXEL_GLYPH_HEIGHT; ++row) {
+      for (int column = 0; column < PIXEL_GLYPH_WIDTH; ++column) {
+        if ((rows[row] & (1 << (PIXEL_GLYPH_WIDTH - 1 - column))) != 0) {
+          graphics_fill_rect(ctx,
+              GRect(origin.x + (int)index * PIXEL_GLYPH_PITCH + column,
+                    origin.y + row, 1, 1), 0, GCornerNone);
+        }
+      }
+    }
+  }
+}
+
+static void prv_draw_bold_pixel_text(GContext *ctx, const char *text,
+                                     GPoint origin, GColor color) {
+  graphics_context_set_fill_color(ctx, color);
+  for (size_t index = 0; text[index] != '\0'; ++index) {
+    const uint8_t *rows = prv_pixel_glyph_rows(text[index]);
+    if (!rows) {
+      continue;
+    }
+    for (int row = 0; row < PIXEL_GLYPH_HEIGHT; ++row) {
+      for (int column = 0; column < PIXEL_GLYPH_WIDTH; ++column) {
+        if ((rows[row] & (1 << (PIXEL_GLYPH_WIDTH - 1 - column))) != 0) {
+          graphics_fill_rect(
+              ctx,
+              GRect(origin.x + (int)index * (PIXEL_GLYPH_PITCH + 1) + column,
+                    origin.y + row, 2, 1),
+              0, GCornerNone);
+        }
+      }
+    }
+  }
 }
 
 static void prv_draw_battery_icon(GContext *ctx, GPoint origin) {
@@ -204,55 +298,53 @@ static void prv_draw_battery_icon(GContext *ctx, GPoint origin) {
 
 static void prv_draw_steps_icon(GContext *ctx, GPoint origin) {
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 7, 4, 6), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 3, 3, 5), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 9, 5, 4), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 3, origin.y + 5, 4, 3), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 9, origin.y + 10, 5, 3), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 6, origin.y + 6, 4, 2), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 13, origin.y + 9, 4, 4), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 13, 16, 3), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 9, 10, 2), 0,
                      GCornerNone);
 }
 
 static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(origin.x + 3, origin.y + 2, 4, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 1, 3, 2), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 11, origin.y + 2, 4, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 1, 3, 2), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 4, 16, 5), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 3, 10, 3), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 3, origin.y + 9, 12, 3), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 6, 8, 2), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 12, 8, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 4, origin.y + 8, 4, 2), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 14, 4, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 10, 2, 1), 0,
                      GCornerNone);
 }
 
 static void prv_draw_sun_icon(GContext *ctx, GPoint origin, bool sunrise) {
   graphics_context_set_fill_color(ctx, GColorBlack);
-  graphics_fill_rect(ctx, GRect(origin.x + 9, origin.y + 8, 4, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 5, 3, 1), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 10, 8, 4), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 6, origin.y + 6, 5, 3), 0,
                      GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 14, 12, 2), 0,
+  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 10, 7, 1), 0,
                      GCornerNone);
   if (sunrise) {
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 2, 2), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 1, 2), 0,
                        GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 2, 4, 2), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 2, 3, 1), 0,
                        GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 4, 2, 7), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 3, 1, 6), 0,
                        GCornerNone);
   } else {
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 2, 7), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 1, 6), 0,
                        GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 7, 4, 2), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 6, 3, 1), 0,
                        GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 9, 2, 2), 0,
+    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 7, 1, 2), 0,
                        GCornerNone);
   }
 }
@@ -275,26 +367,26 @@ static void prv_draw_info_icon(GContext *ctx, InfoIcon icon, GPoint origin) {
 }
 
 static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
-                               const char *value, bool align_right) {
-  GFont font = s_info_font;
-  const GSize text_size = graphics_text_layout_get_content_size(
-      value, font, GRect(0, 0, cell.size.w, cell.size.h),
+                               const char *label, const char *value) {
+  const int value_width = cell.size.w - INFO_VALUE_X_OFFSET;
+  GFont font = s_info_font_large;
+  const GSize large_text_size = graphics_text_layout_get_content_size(
+      value, font, GRect(0, 0, 200, cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
-  const int group_width = ICON_SIZE + ICON_TEXT_GAP + text_size.w;
-  int group_x = align_right ? cell.origin.x + cell.size.w - group_width :
-      cell.origin.x;
-  if (group_x < cell.origin.x) {
-    group_x = cell.origin.x;
+  if (large_text_size.w > value_width) {
+    font = s_info_font;
   }
-  const GPoint icon_origin = GPoint(group_x,
-      cell.origin.y + (cell.size.h - ICON_SIZE) / 2);
+  prv_draw_pixel_text(ctx, label, GPoint(cell.origin.x, cell.origin.y + 5),
+                      GColorBlack);
+  // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
+  // the visible baseline of the adjacent status value.
+  const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + 15);
   prv_draw_info_icon(ctx, icon, icon_origin);
   graphics_context_set_text_color(ctx, GColorBlack);
   graphics_draw_text(ctx, value, font,
-                     GRect(group_x + ICON_SIZE + ICON_TEXT_GAP,
-                           prv_text_y(cell, text_size, -2),
-                           cell.size.w - ICON_SIZE - ICON_TEXT_GAP,
-                           text_size.h + 2),
+                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
+                           cell.origin.y + 2, value_width,
+                           cell.size.h - 2),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
@@ -304,36 +396,38 @@ static void prv_draw_header(GContext *ctx, int width) {
   const GSize battery_size = graphics_text_layout_get_content_size(
       s_battery_buffer, s_header_font, GRect(0, 0, 70, header_cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
-  const int battery_y = header_cell.origin.y +
-      (header_cell.size.h - 10) / 2;
+  const int battery_y = header_cell.origin.y + 16;
+  prv_draw_pixel_text(ctx, "BAT", GPoint(header_cell.origin.x,
+                                          header_cell.origin.y + 5),
+                      GColorBlack);
   prv_draw_battery_icon(ctx, GPoint(header_cell.origin.x, battery_y));
   graphics_context_set_text_color(ctx, GColorBlack);
   graphics_draw_text(ctx, s_battery_buffer, s_header_font,
                      GRect(header_cell.origin.x + 22,
-                           prv_text_y(header_cell, battery_size, -2),
+                           header_cell.origin.y + 2,
                            battery_size.w + 2, battery_size.h + 2),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 
-  const GSize weekday_size = graphics_text_layout_get_content_size(
-      s_weekday_buffer, s_weekday_font, GRect(0, 0, 50, header_cell.size.h),
-      GTextOverflowModeFill, GTextAlignmentLeft);
+  const int weekday_width = prv_bold_pixel_text_width(s_weekday_buffer);
   const GSize date_size = graphics_text_layout_get_content_size(
       s_date_buffer, s_header_font, GRect(0, 0, 90, header_cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
-  const int date_group_width = weekday_size.w + 4 + date_size.w;
+  const int date_group_width = weekday_width + DATE_VALUE_GAP + date_size.w;
   const int date_x = header_cell.origin.x + header_cell.size.w - date_group_width;
-  graphics_draw_text(ctx, s_weekday_buffer, s_weekday_font,
-                     GRect(date_x, prv_text_y(header_cell, weekday_size, -2),
-                           weekday_size.w + 2, weekday_size.h + 2),
-                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  prv_draw_pixel_text(ctx, "DATE", GPoint(date_x, header_cell.origin.y + 5),
+                      GColorBlack);
+  // The seven raster rows end at y+25, matching the date digits' ink bottom.
+  prv_draw_bold_pixel_text(ctx, s_weekday_buffer,
+                           GPoint(date_x, header_cell.origin.y + 19),
+                           GColorBlack);
   graphics_draw_text(ctx, s_date_buffer, s_header_font,
-                     GRect(date_x + weekday_size.w + 4,
-                           prv_text_y(header_cell, date_size, -2),
+                     GRect(date_x + weekday_width + DATE_VALUE_GAP,
+                           header_cell.origin.y + 2,
                            date_size.w + 2, date_size.h + 2),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
-static void prv_draw_time(GContext *ctx, int width) {
+static void prv_draw_time(GContext *ctx, int width, int center_y) {
   // Pack the visible segments instead of using the font's wide 58px advance.
   // The largest four-digit combination occupies 181px including bold overdraw.
   const int digit_origins[4] = {0, TIME_DIGIT_PITCH, 98, 98 + TIME_DIGIT_PITCH};
@@ -354,9 +448,7 @@ static void prv_draw_time(GContext *ctx, int width) {
   const int visible_width = visible_right - visible_left + 1;
   const int x = (width - visible_width) / 2 - visible_left;
   // The 72px raster occupies y+14 through y+86 for full-height digits.
-  // y=49 therefore centers that visible 73px area at y=99, the exact center
-  // of the time field between the header line (33) and info line (165).
-  const int text_y = 49;
+  const int text_y = center_y - 50;
   graphics_context_set_text_color(ctx, GColorBlack);
   for (int i = 0; i < 4; ++i) {
     glyph[0] = s_time_buffer[i];
@@ -370,21 +462,25 @@ static void prv_draw_time(GContext *ctx, int width) {
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
     if (i == 1) {
       graphics_context_set_fill_color(ctx, GColorBlack);
-      graphics_fill_rect(ctx, GRect(x + colon_origin, 79,
+      graphics_fill_rect(ctx, GRect(x + colon_origin, center_y - 20,
                                     COLON_SIZE, COLON_SIZE), 0,
                          GCornerNone);
-      graphics_fill_rect(ctx, GRect(x + colon_origin, 113,
+      graphics_fill_rect(ctx, GRect(x + colon_origin, center_y + 14,
                                     COLON_SIZE, COLON_SIZE), 0,
                          GCornerNone);
     }
   }
 
-  if (s_ampm_buffer[0] != '\0') {
-    graphics_context_set_text_color(ctx, GColorBlack);
-    graphics_draw_text(ctx, s_ampm_buffer, s_ampm_font,
-                       GRect(width - 37, HEADER_SEPARATOR_Y + 5, 28, 18),
-                       GTextOverflowModeFill, GTextAlignmentRight, NULL);
-  }
+  const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
+  const int indicator_width = prv_pixel_text_width(indicator) + 4;
+  const GRect indicator_frame = GRect(width - CONTENT_MARGIN - indicator_width,
+                                      HEADER_SEPARATOR_Y + 5,
+                                      indicator_width, 11);
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, indicator_frame, 0, GCornerNone);
+  prv_draw_pixel_text(ctx, indicator,
+                      GPoint(indicator_frame.origin.x + 2,
+                             indicator_frame.origin.y + 2), GColorWhite);
 }
 
 static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
@@ -393,6 +489,9 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   const int height = bounds.size.h;
   const int content_width = width - 2 * CONTENT_MARGIN;
   const int cell_width = (content_width - CELL_GAP) / 2;
+  const int second_info_y = height - OUTER_MARGIN - 1 - STATUS_HEIGHT;
+  const int first_info_y = second_info_y - 1 - STATUS_HEIGHT;
+  const int time_center_y = (HEADER_SEPARATOR_Y + first_info_y - 1) / 2;
 
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
@@ -405,31 +504,31 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   graphics_draw_line(ctx, GPoint(OUTER_MARGIN, HEADER_SEPARATOR_Y),
                      GPoint(width - OUTER_MARGIN - 1, HEADER_SEPARATOR_Y));
   // Each shared boundary is drawn once, using the outer frame's coordinates.
-  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, FIRST_INFO_Y - 1),
-                     GPoint(width - OUTER_MARGIN - 1, FIRST_INFO_Y - 1));
-  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, SECOND_INFO_Y - 1),
-                     GPoint(width - OUTER_MARGIN - 1, SECOND_INFO_Y - 1));
-  graphics_draw_line(ctx, GPoint(width / 2, FIRST_INFO_Y - 1),
+  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, first_info_y - 1),
+                     GPoint(width - OUTER_MARGIN - 1, first_info_y - 1));
+  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, second_info_y - 1),
+                     GPoint(width - OUTER_MARGIN - 1, second_info_y - 1));
+  graphics_draw_line(ctx, GPoint(width / 2, first_info_y - 1),
                      GPoint(width / 2, height - OUTER_MARGIN - 1));
 
   prv_draw_header(ctx, width);
-  prv_draw_time(ctx, width);
+  prv_draw_time(ctx, width, time_center_y);
   prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN, FIRST_INFO_Y,
+                     GRect(CONTENT_MARGIN, first_info_y,
                            cell_width, INFO_HEIGHT),
-                     InfoIconSteps, s_steps_buffer, false);
+                     InfoIconSteps, "STEP", s_steps_buffer);
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
-                           FIRST_INFO_Y, cell_width, INFO_HEIGHT),
-                     InfoIconHeart, s_heart_buffer, true);
+                           first_info_y, cell_width, INFO_HEIGHT),
+                     InfoIconHeart, "BPM", s_heart_buffer);
   prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN, SECOND_INFO_Y,
+                     GRect(CONTENT_MARGIN, second_info_y,
                            cell_width, INFO_HEIGHT),
-                     InfoIconSunrise, s_sunrise_buffer, false);
+                     InfoIconSunrise, "RISE", s_sunrise_buffer);
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
-                           SECOND_INFO_Y, cell_width, INFO_HEIGHT),
-                     InfoIconSunset, s_sunset_buffer, true);
+                           second_info_y, cell_width, INFO_HEIGHT),
+                     InfoIconSunset, "SET", s_sunset_buffer);
 }
 
 static void prv_request_sun_times(void) {
@@ -558,10 +657,9 @@ static void prv_window_load(Window *window) {
   const GRect bounds = layer_get_bounds(window_layer);
   s_time_font = fonts_load_custom_font(
       resource_get_handle(RESOURCE_ID_FONT_DIGITAL_72));
-  s_header_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  s_header_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
   s_info_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  s_weekday_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  s_ampm_font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  s_info_font_large = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
   s_canvas_layer = layer_create(bounds);
   if (s_canvas_layer) {
     layer_set_update_proc(s_canvas_layer, prv_canvas_update_proc);
@@ -579,6 +677,7 @@ static void prv_window_unload(Window *window) {
     s_time_font = NULL;
   }
   s_info_font = NULL;
+  s_info_font_large = NULL;
   s_header_font = NULL;
 }
 
