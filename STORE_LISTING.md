@@ -26,13 +26,19 @@ ads or analytics.
 Health data stays on the watch. Sun times are calculated locally with SunCalc
 1.9.0, normally once per day, without web requests. Coordinates are not stored
 by the app. The phone's location provider may use GPS, Wi-Fi or cellular
-services. Sun times require a paired phone and location permission; they are
-approximate and may retain an earlier location until the next day. On days
-without both sun events, the fields show dashes. The clock works without
-location access.
+services. Daily refreshes use the paired phone and its location permission.
+The watch keeps up to seven days of calculated times for use when a refresh
+fails. The times are approximate and reflect the location from the last
+successful refresh. The clock works without location access.
 
 Independent watchface; not an official Casio, Pebble or Core Devices app.
 Developed with the assistance of coding AI.
+
+## Release notes for 1.0.1
+
+Improves sunrise and sunset reliability. Simply Digital keeps seven days of
+calculated times for offline use, retries failed refreshes, and requests an
+update when the phone reconnects.
 
 ## Release notes — 1.0.0
 

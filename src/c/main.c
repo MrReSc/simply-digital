@@ -26,8 +26,11 @@
 #define PERSIST_KEY_SUN_DATE 1
 #define PERSIST_KEY_SUNRISE_MINUTES 2
 #define PERSIST_KEY_SUNSET_MINUTES 3
-#define PERSIST_KEY_LAST_SUN_REQUEST 4
-#define SUN_RETRY_INTERVAL_SECONDS (6 * 60 * 60)
+#define PERSIST_KEY_SUN_FORECAST 5
+#define SUN_FIRST_RETRY_SECONDS (15 * 60)
+#define SUN_LATER_RETRY_SECONDS (60 * 60)
+#define SUN_FORECAST_DAYS 7
+#define SUN_DAY_BYTES 8
 
 typedef enum {
   InfoIconSteps,
@@ -35,6 +38,12 @@ typedef enum {
   InfoIconSunrise,
   InfoIconSunset
 } InfoIcon;
+
+typedef struct {
+  int32_t date;
+  int16_t sunrise;
+  int16_t sunset;
+} SunDay;
 
 static Window *s_main_window;
 static Layer *s_canvas_layer;
@@ -53,11 +62,11 @@ static char s_sunrise_buffer[8] = "--:--";
 static char s_sunset_buffer[8] = "--:--";
 static char s_battery_buffer[6] = "--%";
 
-static int32_t s_sun_date;
-static int32_t s_sunrise_minutes = -1;
-static int32_t s_sunset_minutes = -1;
+static SunDay s_sun_days[SUN_FORECAST_DAYS];
 static int32_t s_current_date;
+static int32_t s_last_sun_request_date;
 static time_t s_last_sun_request_time;
+static time_t s_sun_retry_delay;
 static uint8_t s_battery_percent;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
@@ -99,30 +108,23 @@ static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
 }
 
 static void prv_refresh_sun_buffers(void) {
-  const bool current_and_valid = s_sun_date == s_current_date &&
-      s_sunrise_minutes >= 0 && s_sunrise_minutes < 24 * 60 &&
-      s_sunset_minutes >= 0 && s_sunset_minutes < 24 * 60;
-  if (current_and_valid) {
-    prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
-                        s_sunrise_minutes);
-    prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
-                        s_sunset_minutes);
-  } else {
-    snprintf(s_sunrise_buffer, sizeof(s_sunrise_buffer), "--:--");
-    snprintf(s_sunset_buffer, sizeof(s_sunset_buffer), "--:--");
+  for (size_t i = 0; i < SUN_FORECAST_DAYS; ++i) {
+    if (s_sun_days[i].date > 0 && s_sun_days[i].date == s_current_date) {
+      prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
+                          s_sun_days[i].sunrise);
+      prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
+                          s_sun_days[i].sunset);
+      return;
+    }
   }
+  snprintf(s_sunrise_buffer, sizeof(s_sunrise_buffer), "--:--");
+  snprintf(s_sunset_buffer, sizeof(s_sunset_buffer), "--:--");
 }
 
-static bool prv_has_sun_result_for_current_date(void) {
-  if (s_sun_date != s_current_date) {
-    return false;
-  }
-  const bool has_times = s_sunrise_minutes >= 0 &&
-      s_sunrise_minutes < 24 * 60 && s_sunset_minutes >= 0 &&
-      s_sunset_minutes < 24 * 60;
-  const bool has_no_events = s_sunrise_minutes == -1 &&
-      s_sunset_minutes == -1;
-  return has_times || has_no_events;
+static bool prv_valid_sun_minutes(int32_t sunrise, int32_t sunset) {
+  return (sunrise >= 0 && sunrise < 24 * 60 &&
+          sunset >= 0 && sunset < 24 * 60) ||
+      (sunrise == -1 && sunset == -1);
 }
 
 static void prv_update_clock_state(const struct tm *local_time) {
@@ -531,13 +533,26 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                      InfoIconSunset, "SET", s_sunset_buffer);
 }
 
-static void prv_request_sun_times(void) {
-  if (s_outbox_busy) {
+static void prv_request_sun_times(bool retry_now) {
+  if (s_outbox_busy || s_current_date == 0 ||
+      s_sun_days[0].date == s_current_date ||
+      (!retry_now && !connection_service_peek_pebble_app_connection())) {
     return;
   }
-  s_last_sun_request_time = time(NULL);
-  persist_write_int(PERSIST_KEY_LAST_SUN_REQUEST,
-                    (int32_t)s_last_sun_request_time);
+  const time_t now = time(NULL);
+  const bool first_today = s_last_sun_request_date != s_current_date;
+  const time_t elapsed = now - s_last_sun_request_time;
+  if (!retry_now && !first_today && elapsed >= 0 && elapsed < s_sun_retry_delay) {
+    return;
+  }
+  // Reconnects can trigger an early attempt without consuming the first retry.
+  if (first_today) {
+    s_sun_retry_delay = SUN_FIRST_RETRY_SECONDS;
+  } else if (elapsed >= s_sun_retry_delay) {
+    s_sun_retry_delay = SUN_LATER_RETRY_SECONDS;
+  }
+  s_last_sun_request_date = s_current_date;
+  s_last_sun_request_time = now;
 
   DictionaryIterator *iterator;
   AppMessageResult result = app_message_outbox_begin(&iterator);
@@ -554,27 +569,17 @@ static void prv_request_sun_times(void) {
   }
 }
 
-static bool prv_sun_retry_is_due(void) {
-  if (prv_has_sun_result_for_current_date()) {
-    return false;
+static void prv_connection_handler(bool connected) {
+  if (connected) {
+    prv_request_sun_times(true);
   }
-  const time_t now = time(NULL);
-  return s_last_sun_request_time <= 0 || now < s_last_sun_request_time ||
-      now - s_last_sun_request_time >= SUN_RETRY_INTERVAL_SECONDS;
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
-  const int32_t previous_date = s_current_date;
   prv_update_clock_state(tick_time);
   prv_update_health_state();
   prv_mark_dirty();
-  const bool day_changed = previous_date != s_current_date;
-  const bool retry_boundary = tick_time->tm_min == 0 &&
-      tick_time->tm_hour % 6 == 0;
-  if ((day_changed && !prv_has_sun_result_for_current_date()) ||
-      (retry_boundary && prv_sun_retry_is_due())) {
-    prv_request_sun_times();
-  }
+  prv_request_sun_times(false);
 }
 
 static void prv_health_handler(HealthEventType event, void *context) {
@@ -592,9 +597,8 @@ static void prv_battery_handler(BatteryChargeState state) {
 }
 
 static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
-  Tuple *ready_tuple = dict_find(iterator, MESSAGE_KEY_JS_READY);
-  if (ready_tuple && prv_sun_retry_is_due()) {
-    prv_request_sun_times();
+  if (dict_find(iterator, MESSAGE_KEY_JS_READY)) {
+    prv_request_sun_times(true);
   }
   Tuple *sunrise_tuple = dict_find(iterator, MESSAGE_KEY_SUNRISE_MINUTES);
   Tuple *sunset_tuple = dict_find(iterator, MESSAGE_KEY_SUNSET_MINUTES);
@@ -606,20 +610,42 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
   const int32_t sunrise = sunrise_tuple->value->int32;
   const int32_t sunset = sunset_tuple->value->int32;
   const int32_t date = date_tuple->value->int32;
-  const bool has_times = sunrise >= 0 && sunrise < 24 * 60 &&
-      sunset >= 0 && sunset < 24 * 60;
-  const bool has_no_events = sunrise == -1 && sunset == -1;
-  if ((!has_times && !has_no_events) || date <= 0) {
+  if (!prv_valid_sun_minutes(sunrise, sunset) || date <= 0) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data");
     return;
   }
+  if (date != s_current_date) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Sun data date differs from watch date");
+    return;
+  }
 
-  s_sunrise_minutes = sunrise;
-  s_sunset_minutes = sunset;
-  s_sun_date = date;
-  persist_write_int(PERSIST_KEY_SUNRISE_MINUTES, sunrise);
-  persist_write_int(PERSIST_KEY_SUNSET_MINUTES, sunset);
-  persist_write_int(PERSIST_KEY_SUN_DATE, date);
+  SunDay days[SUN_FORECAST_DAYS] = {{date, sunrise, sunset}};
+  const Tuple *forecast = dict_find(iterator, MESSAGE_KEY_SUN_FORECAST);
+  if (forecast) {
+    if (forecast->type != TUPLE_BYTE_ARRAY ||
+        forecast->length != (SUN_FORECAST_DAYS - 1) * SUN_DAY_BYTES) {
+      APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast size");
+      return;
+    }
+    for (size_t i = 1; i < SUN_FORECAST_DAYS; ++i) {
+      const uint8_t *bytes = forecast->value->data + (i - 1) * SUN_DAY_BYTES;
+      const uint32_t day = bytes[0] | ((uint32_t)bytes[1] << 8) |
+          ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+      const int32_t rise = (bytes[4] | (bytes[5] << 8)) - 1;
+      const int32_t set = (bytes[6] | (bytes[7] << 8)) - 1;
+      if (day > INT32_MAX || day <= (uint32_t)days[i - 1].date ||
+          !prv_valid_sun_minutes(rise, set)) {
+        APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast day");
+        return;
+      }
+      days[i] = (SunDay){day, rise, set};
+    }
+  }
+  memcpy(s_sun_days, days, sizeof(s_sun_days));
+  if (persist_write_data(PERSIST_KEY_SUN_FORECAST, days, sizeof(days)) !=
+      (int)sizeof(days)) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Could not store sun forecast");
+  }
   prv_refresh_sun_buffers();
   prv_mark_dirty();
 }
@@ -639,16 +665,21 @@ static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult rea
 }
 
 static void prv_load_persisted_sun(void) {
+  if (persist_read_data(PERSIST_KEY_SUN_FORECAST, s_sun_days,
+                        sizeof(s_sun_days)) == (int)sizeof(s_sun_days)) {
+    return;
+  }
+  memset(s_sun_days, 0, sizeof(s_sun_days));
+  // Keep the saved times available on the day the watchface is upgraded.
   if (persist_exists(PERSIST_KEY_SUN_DATE) &&
       persist_exists(PERSIST_KEY_SUNRISE_MINUTES) &&
       persist_exists(PERSIST_KEY_SUNSET_MINUTES)) {
-    s_sun_date = persist_read_int(PERSIST_KEY_SUN_DATE);
-    s_sunrise_minutes = persist_read_int(PERSIST_KEY_SUNRISE_MINUTES);
-    s_sunset_minutes = persist_read_int(PERSIST_KEY_SUNSET_MINUTES);
-  }
-  if (persist_exists(PERSIST_KEY_LAST_SUN_REQUEST)) {
-    s_last_sun_request_time =
-        (time_t)persist_read_int(PERSIST_KEY_LAST_SUN_REQUEST);
+    const int32_t date = persist_read_int(PERSIST_KEY_SUN_DATE);
+    const int32_t sunrise = persist_read_int(PERSIST_KEY_SUNRISE_MINUTES);
+    const int32_t sunset = persist_read_int(PERSIST_KEY_SUNSET_MINUTES);
+    if (date > 0 && prv_valid_sun_minutes(sunrise, sunset)) {
+      s_sun_days[0] = (SunDay){date, sunrise, sunset};
+    }
   }
 }
 
@@ -711,12 +742,17 @@ static void prv_init(void) {
   const AppMessageResult result = app_message_open(128, 64);
   if (result != APP_MSG_OK) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "AppMessage open failed: %d", (int)result);
+  } else {
+    connection_service_subscribe((ConnectionHandlers) {
+      .pebble_app_connection_handler = prv_connection_handler
+    });
   }
 }
 
 static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
+  connection_service_unsubscribe();
 #ifdef PBL_HEALTH
   if (s_health_subscribed) {
     health_service_events_unsubscribe();

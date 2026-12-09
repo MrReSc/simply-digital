@@ -36,9 +36,11 @@ Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
 
 ## Sun times and privacy
 
-The phone calculates sun times locally, normally once per day. Today's stored
-result prevents further requests. Missing results are retried at six-hour clock
-boundaries after at least six hours; a new day starts a fresh attempt.
+The phone calculates sun times locally for today and the next six calendar
+days. The watch stores those times and can display the entry for the current
+date if a daily refresh fails or the phone is disconnected. While connected,
+the watch retries a failed refresh after 15 minutes and then hourly. It also
+tries when the Pebble app reconnects or PebbleKit JS restarts.
 
 The app makes no web requests and does not store or transmit coordinates to a
 web service. The phone's location provider may use GPS, Wi-Fi or cellular
@@ -46,8 +48,9 @@ services. Health data stays on the watch. See [PRIVACY.md](PRIVACY.md).
 
 Sun times use the phone's local time zone, including daylight saving; phone and
 watch should use the same time zone. A location change may not be reflected
-until the next day. Terrain, observer height and current weather are not
-modeled. If either sun event is unavailable, both fields show dashes.
+until the next successful daily refresh. Terrain, observer height and current
+weather are not modeled. If today's times are unavailable, both fields show
+dashes.
 
 ## Publication
 
