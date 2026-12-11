@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 9 December 2026
+Last updated: 11 December 2026
 
 Simply Digital does not use accounts, analytics, advertising, or a server
 operated by the watchface developer.
@@ -42,6 +42,14 @@ an earlier attempt.
 If location access is denied or unavailable, any previously calculated times
 for the current date remain available. The watch displays dashes when it has no
 sunrise and sunset times for that date.
+
+## Android notification count
+
+With your optional permission, Simply Digital counts the active notification
+entries provided by the Pebble app on Android. Pebble excludes group summaries
+and ongoing entries such as media playback controls. Only the count is sent to
+the watch and held in memory while the watchface runs. Simply Digital does not
+process notification contents, store them, or include them in logs.
 
 ## Contact
 

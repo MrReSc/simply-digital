@@ -7,24 +7,26 @@ This watchface was developed with the assistance of coding AI.
 
 - Automatic 12/24-hour time and localized weekday.
 - Date with two-digit year and battery percentage with graphical charge level.
+- Optional Android notification count.
 - Pebble Health steps and current heart rate when available.
 - Sunrise and sunset calculated locally on the paired phone with SunCalc 1.9.0.
-- Fixed information fields show dashes when a value is unavailable.
+- Unavailable Health and sun time values appear as dashes.
 
-The clock updates once per minute and has no configuration page. Its 72 px
+The clock updates once per minute and has no configuration page. Its 80 px
 Digital Numbers digits use compact spacing and a one-pixel horizontal overdraw
-for stronger segments. Status values use Pebble's Gothic 24 Bold system font;
-long values fall back to Gothic 18 Bold so they remain fully visible. Crisp
+for stronger segments. The visible time is centred between the frame edges
+and between the indicators and the divider below. Status values use Pebble's
+Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. Crisp
 5 × 7 pixel labels, a bold pixel weekday, and a reversed `24H`/`AM`/`PM`
 indicator give the interface its 1980s instrument-LCD style.
-The three status rows use the same 32 px height and vertically balanced
-label/value groups.
+The three status rows are each 32 px high and use aligned labels, icons and
+values. The battery icon and percentage sit above the clock beside the
+time-format indicator.
 
 ## Build and install
 
-Requires the Pebble SDK and CLI; verified with SDK 4.33.1 and CLI 5.0.40. No npm
-dependencies are needed. The optional agent skills are not required for the
-build.
+Requires the Pebble SDK and CLI. This release was built with SDK 4.44 and
+tested with Pebble CLI 5.3.3. The project has no npm dependencies.
 
 ```sh
 pebble build
@@ -33,6 +35,14 @@ pebble install --phone <IP_ADDRESS>
 ```
 
 Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
+
+## Android notification count
+
+With Pebble app 2.0.0 or later on Android, grant Simply Digital optional
+notification access to see the number of active notifications. Pebble excludes
+group summaries and ongoing entries such as media controls. An empty
+notification list shows `0`. When notification data is unavailable, the field
+is hidden. Only the count is sent to the watch. See [PRIVACY.md](PRIVACY.md).
 
 ## Sun times and privacy
 

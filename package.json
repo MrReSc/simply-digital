@@ -1,8 +1,8 @@
 {
   "name": "simply-digital",
   "author": "MrReSc",
-  "description": "A monochrome seven-segment watchface for Pebble Time 2 with health and local sun times.",
-  "version": "1.0.1",
+  "description": "A monochrome seven-segment watchface for Pebble Time 2 with an Android notification count, health and local sun times.",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "keywords": [
     "pebble-app",
@@ -32,6 +32,11 @@
         "name": "Location",
         "reason": "To calculate sunrise and sunset for your location",
         "required": false
+      },
+      {
+        "name": "Notifications",
+        "reason": "To show the number of notifications on your phone",
+        "required": false
       }
     ],
     "messageKeys": [
@@ -40,7 +45,8 @@
       "SUNRISE_MINUTES",
       "SUNSET_MINUTES",
       "SUN_DATE",
-      "SUN_FORECAST"
+      "SUN_FORECAST",
+      "NOTIFICATION_COUNT"
     ],
     "resources": {
       "media": [
@@ -52,7 +58,7 @@
         },
         {
           "type": "font",
-          "name": "FONT_DIGITAL_72",
+          "name": "FONT_DIGITAL_80",
           "file": "fonts/DigitalNumbers-Regular.ttf",
           "characterRegex": "[0-9]"
         }

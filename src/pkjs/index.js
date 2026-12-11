@@ -8,7 +8,14 @@ var LOCATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 var LOCATION_TIMEOUT_MS = 15000;
 var LOCATION_DEADLINE_MS = 45000;
 var SUN_FORECAST_DAYS = 7;
+var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
+var NOTIFICATION_COUNT_LIMIT = 200;
+var NOTIFICATION_COUNT_UNAVAILABLE = -1;
+var NOTIFICATION_RETRY_MS = 2000;
 var requestInProgress = false;
+var latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
+var deliveredNotificationCount = null;
+var notificationSendPending = false;
 
 function sendToWatch(payload) {
   Pebble.sendAppMessage(payload, function() {
@@ -16,6 +23,67 @@ function sendToWatch(payload) {
   }, function(error) {
     console.log('simply-digital: message failed: ' + JSON.stringify(error));
   });
+}
+
+function sendNotificationCount() {
+  if (notificationSendPending || latestNotificationCount === deliveredNotificationCount) {
+    return;
+  }
+  var count = latestNotificationCount;
+  notificationSendPending = true;
+
+  function retry() {
+    // The watch may have received the value even if its acknowledgement was lost.
+    deliveredNotificationCount = null;
+    setTimeout(function() {
+      notificationSendPending = false;
+      sendNotificationCount();
+    }, NOTIFICATION_RETRY_MS);
+  }
+
+  try {
+    Pebble.sendAppMessage({'NOTIFICATION_COUNT': count}, function() {
+      deliveredNotificationCount = count;
+      notificationSendPending = false;
+      sendNotificationCount();
+    }, retry);
+  } catch (error) {
+    retry();
+  }
+}
+
+function subscribeToNotifications() {
+  if (typeof Pebble.subscribeToSource !== 'function') {
+    return;
+  }
+
+  function markCountUnavailable() {
+    latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
+    sendNotificationCount();
+  }
+
+  try {
+    Pebble.subscribeToSource({
+      category: 'notifications',
+      item: 'notification',
+      plugin: NOTIFICATIONS_PLUGIN_UUID,
+      properties: [],
+      limit: NOTIFICATION_COUNT_LIMIT,
+      onData: function(update) {
+        // Pebble can fall back to another provider if its built-in source is absent.
+        if (!update || update.pluginUuid !== NOTIFICATIONS_PLUGIN_UUID ||
+            !Array.isArray(update.instances)) {
+          markCountUnavailable();
+          return;
+        }
+        latestNotificationCount = Math.min(update.instances.length, NOTIFICATION_COUNT_LIMIT);
+        sendNotificationCount();
+      },
+      onError: markCountUnavailable
+    });
+  } catch (error) {
+    markCountUnavailable();
+  }
 }
 
 function sendSunTimes(position) {
@@ -94,6 +162,7 @@ function requestSunTimes() {
 
 Pebble.addEventListener('ready', function() {
   sendToWatch({'JS_READY': 1});
+  subscribeToNotifications();
 });
 
 Pebble.addEventListener('appmessage', function(event) {
