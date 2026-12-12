@@ -5,6 +5,7 @@
 .DS_Store
 *~
 *.swp
+/.codex/config.toml
 
 # Temporary emulator captures at the repository root.
 /screenshot_*.png
