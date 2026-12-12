@@ -51,7 +51,8 @@
       "NOTIFICATION_COUNT",
       "BACKLIGHT_REQUEST_ID",
       "BACKLIGHT_SETTING",
-      "BACKLIGHT_STATUS"
+      "BACKLIGHT_STATUS",
+      "DISPLAY_DARK_MODES"
     ],
     "resources": {
       "media": [

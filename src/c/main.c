@@ -37,14 +37,20 @@
 
 #define BACKLIGHT_COLOR_MASK 0xFFFFFFu
 #define BACKLIGHT_ENABLED (1u << 24)
+#define DISPLAY_DARK_THEME (1u << 25)
+#define DISPLAY_QUIET_TIME_THEME (2u << 25)
+#define DISPLAY_SUNSET_THEME (3u << 25)
+#define DISPLAY_THEME_MASK (3u << 25)
 #define BACKLIGHT_DEFAULT 0xFFB000u
-#define BACKLIGHT_MAX_SETTING (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
+#define DISPLAY_SETTINGS_MASK (DISPLAY_THEME_MASK | BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
+#define DARK_DURING_QUIET_TIME (1u << 0)
+#define DARK_WHILE_SUN_DOWN (1u << 1)
 
 #define PERSIST_KEY_SUN_DATE 1
 #define PERSIST_KEY_SUNRISE_MINUTES 2
 #define PERSIST_KEY_SUNSET_MINUTES 3
 #define PERSIST_KEY_SUN_FORECAST 5
-#define PERSIST_KEY_BACKLIGHT 6
+#define PERSIST_KEY_DISPLAY 6
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
 #define SUN_FORECAST_DAYS 7
@@ -76,6 +82,8 @@ static GFont s_time_font;
 static GFont s_header_font;
 static GFont s_info_font;
 static GFont s_info_font_large;
+static GColor s_foreground_color;
+static GColor s_background_color;
 
 static char s_time_buffer[5] = "0000";
 static char s_weekday_buffer[12] = "";
@@ -95,7 +103,7 @@ static uint8_t s_battery_percent;
 static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
-static uint32_t s_backlight_setting = BACKLIGHT_DEFAULT;
+static uint32_t s_display_settings = BACKLIGHT_DEFAULT;
 static uint32_t s_backlight_reply_id;
 static BacklightStatus s_backlight_reply_status;
 static bool s_has_focus;
@@ -144,18 +152,21 @@ static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
   snprintf(buffer, size, "%02d:%02ld", hour, (long)(minutes % 60));
 }
 
-static void prv_refresh_sun_buffers(void) {
-  for (size_t i = 0; i < SUN_FORECAST_DAYS; ++i) {
-    if (s_sun_days[i].date > 0 && s_sun_days[i].date == s_current_date) {
-      prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
-                          s_sun_days[i].sunrise);
-      prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
-                          s_sun_days[i].sunset);
-      return;
+static const SunDay *prv_sun_day_for_date(int32_t date) {
+  if (date > 0) {
+    for (size_t i = 0; i < SUN_FORECAST_DAYS; ++i) {
+      if (s_sun_days[i].date == date) {
+        return &s_sun_days[i];
+      }
     }
   }
-  snprintf(s_sunrise_buffer, sizeof(s_sunrise_buffer), "--:--");
-  snprintf(s_sunset_buffer, sizeof(s_sunset_buffer), "--:--");
+  return NULL;
+}
+
+static void prv_refresh_sun_buffers(void) {
+  const SunDay *day = prv_sun_day_for_date(s_current_date);
+  prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer), day ? day->sunrise : -1);
+  prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer), day ? day->sunset : -1);
 }
 
 static bool prv_valid_sun_minutes(int32_t sunrise, int32_t sunset) {
@@ -344,7 +355,7 @@ static void prv_draw_battery_icon(GContext *ctx, GPoint origin, GColor color) {
 }
 
 static void prv_draw_steps_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 3, 3, 5), 0,
                      GCornerNone);
   graphics_fill_rect(ctx, GRect(origin.x + 3, origin.y + 5, 4, 3), 0,
@@ -356,7 +367,7 @@ static void prv_draw_steps_icon(GContext *ctx, GPoint origin) {
 }
 
 static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 1, 3, 2), 0,
                      GCornerNone);
   graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 1, 3, 2), 0,
@@ -372,7 +383,7 @@ static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
 }
 
 static void prv_draw_sun_icon(GContext *ctx, GPoint origin, bool sunrise) {
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 5, 3, 1), 0,
                      GCornerNone);
   graphics_fill_rect(ctx, GRect(origin.x + 6, origin.y + 6, 5, 3), 0,
@@ -397,15 +408,15 @@ static void prv_draw_sun_icon(GContext *ctx, GPoint origin, bool sunrise) {
 }
 
 static void prv_draw_notification_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(origin.x, origin.y + 2, ICON_SIZE, 9), 0,
                      GCornerNone);
-  graphics_context_set_stroke_color(ctx, GColorWhite);
+  graphics_context_set_stroke_color(ctx, s_background_color);
   graphics_draw_line(ctx, GPoint(origin.x + 1, origin.y + 3),
                      GPoint(origin.x + 5, origin.y + 7));
   graphics_draw_line(ctx, GPoint(origin.x + ICON_SIZE - 2, origin.y + 3),
                      GPoint(origin.x + 6, origin.y + 7));
-  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_color(ctx, s_foreground_color);
 }
 
 static void prv_draw_info_icon(GContext *ctx, InfoIcon icon, GPoint origin) {
@@ -439,12 +450,12 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
     font = s_info_font;
   }
   prv_draw_pixel_text(ctx, label, GPoint(cell.origin.x, cell.origin.y + 5),
-                      GColorBlack);
+                      s_foreground_color);
   // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
   // the visible baseline of the adjacent status value.
   const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + 15);
   prv_draw_info_icon(ctx, icon, icon_origin);
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, s_foreground_color);
   graphics_draw_text(ctx, value, font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
                            cell.origin.y + 2, value_width,
@@ -473,14 +484,14 @@ static void prv_draw_header(GContext *ctx, int width) {
       GTextOverflowModeFill, GTextAlignmentLeft);
   const int date_group_width = weekday_width + DATE_VALUE_GAP + date_size.w;
   const int date_x = header_cell.origin.x + header_cell.size.w - date_group_width;
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, s_foreground_color);
   prv_draw_header_notifications(ctx, header_cell, date_x);
   prv_draw_pixel_text(ctx, "DATE", GPoint(date_x, header_cell.origin.y + 5),
-                      GColorBlack);
+                      s_foreground_color);
   // The seven raster rows end at y+25, matching the date digits' ink bottom.
   prv_draw_bold_pixel_text(ctx, s_weekday_buffer,
                            GPoint(date_x, header_cell.origin.y + 19),
-                           GColorBlack);
+                           s_foreground_color);
   graphics_draw_text(ctx, s_date_buffer, s_header_font,
                      GRect(date_x + weekday_width + DATE_VALUE_GAP,
                            header_cell.origin.y + 2,
@@ -531,7 +542,7 @@ static void prv_draw_time(GContext *ctx, GRect area) {
   const int text_y = area.origin.y + (area.size.h - visible_height) / 2 - top;
   const int dot_y = text_y + top + (visible_height - COLON_SIZE) / 2;
 
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, s_foreground_color);
   for (size_t i = 0; i < ARRAY_LENGTH(digit_slots); ++i) {
     const char glyph[] = {s_time_buffer[i], '\0'};
     const int digit = glyph[0] - '0';
@@ -540,7 +551,7 @@ static void prv_draw_time(GContext *ctx, GRect area) {
                        GRect(glyph_x, text_y, 70, 110),
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
   }
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(dot_x, dot_y - COLON_DOT_OFFSET,
                                 COLON_SIZE, COLON_SIZE), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(dot_x, dot_y + COLON_DOT_OFFSET,
@@ -550,18 +561,18 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 static void prv_draw_time_indicators(GContext *ctx, int width) {
   const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
   prv_draw_battery_icon(ctx, GPoint(CONTENT_MARGIN, TIME_INDICATOR_Y),
-                       low_battery ? GColorRed : GColorBlack);
+                       low_battery ? GColorRed : s_foreground_color);
 
   const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
   const int indicator_width = prv_pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
   const int indicator_x = width - CONTENT_MARGIN - indicator_width;
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(indicator_x, TIME_INDICATOR_Y, indicator_width,
                                 TIME_INDICATOR_HEIGHT),
                      0, GCornerNone);
   prv_draw_pixel_text(ctx, indicator,
                       GPoint(indicator_x + TIME_INDICATOR_PADDING,
-                             TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), GColorWhite);
+                             TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), s_background_color);
 }
 
 static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
@@ -577,9 +588,9 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   const GRect time_area = GRect(CONTENT_MARGIN, time_top, content_width,
                                 time_bottom - time_top);
 
-  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_context_set_fill_color(ctx, s_background_color);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_color(ctx, s_foreground_color);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_context_set_antialiased(ctx, false);
   graphics_draw_round_rect(ctx, GRect(OUTER_MARGIN, OUTER_MARGIN,
@@ -616,9 +627,49 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                      InfoIconSunset, "SET", s_sunset_buffer);
 }
 
+static bool prv_is_sun_down(void) {
+  const time_t now = time(NULL);
+  const struct tm *local_time = localtime(&now);
+  const SunDay *day = local_time ? prv_sun_day_for_date(prv_date_code(local_time)) : NULL;
+  if (!day || day->sunrise < 0 || day->sunset < 0 || day->sunrise == day->sunset) {
+    return false;
+  }
+  const int minutes = local_time->tm_hour * 60 + local_time->tm_min;
+  if (day->sunrise < day->sunset) {
+    return minutes >= day->sunset || minutes < day->sunrise;
+  }
+  // The selected time zone can put local daylight on both sides of midnight.
+  return minutes >= day->sunset && minutes < day->sunrise;
+}
+
+static bool prv_is_dark_theme(void) {
+  switch (s_display_settings & DISPLAY_THEME_MASK) {
+    case DISPLAY_DARK_THEME:
+      return true;
+    case DISPLAY_QUIET_TIME_THEME:
+      return quiet_time_is_active();
+    case DISPLAY_SUNSET_THEME:
+      return prv_is_sun_down();
+    default:
+      return false;
+  }
+}
+
+static void prv_apply_theme(void) {
+  const bool dark = prv_is_dark_theme();
+  const GColor background = dark ? GColorBlack : GColorWhite;
+  if (s_background_color.argb == background.argb) {
+    return;
+  }
+  s_foreground_color = dark ? GColorWhite : GColorBlack;
+  s_background_color = background;
+  window_set_background_color(s_main_window, s_background_color);
+  prv_mark_dirty();
+}
+
 static void prv_apply_backlight(void) {
-  if (s_has_focus && !s_area_obstructed && (s_backlight_setting & BACKLIGHT_ENABLED)) {
-    light_set_color_rgb888(s_backlight_setting & BACKLIGHT_COLOR_MASK);
+  if (s_has_focus && !s_area_obstructed && (s_display_settings & BACKLIGHT_ENABLED)) {
+    light_set_color_rgb888(s_display_settings & BACKLIGHT_COLOR_MASK);
   } else {
     light_set_system_color();
   }
@@ -633,8 +684,11 @@ static void prv_send_backlight_reply(void) {
     return;
   }
   dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
-  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_backlight_setting);
+  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings);
   dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
+  const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
+      (prv_is_sun_down() ? DARK_WHILE_SUN_DOWN : 0);
+  dict_write_uint8(iterator, MESSAGE_KEY_DISPLAY_DARK_MODES, dark_modes);
   if (app_message_outbox_send() == APP_MSG_OK) {
     s_outbox_busy = true;
   }
@@ -652,13 +706,19 @@ static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tup
   if (setting) {
     if (setting->length != sizeof(uint32_t) ||
         (setting->type != TUPLE_INT && setting->type != TUPLE_UINT) ||
-        setting->value->uint32 > BACKLIGHT_MAX_SETTING) {
+        setting->value->uint32 > DISPLAY_SETTINGS_MASK) {
       s_backlight_reply_status = BacklightStatusInvalid;
-    } else if (setting->value->uint32 != s_backlight_setting) {
+    } else if (setting->value->uint32 != s_display_settings) {
       const uint32_t value = setting->value->uint32;
-      if (persist_write_int(PERSIST_KEY_BACKLIGHT, (int32_t)value) == sizeof(int32_t)) {
-        s_backlight_setting = value;
-        prv_apply_backlight();
+      if (persist_write_int(PERSIST_KEY_DISPLAY, (int32_t)value) == sizeof(int32_t)) {
+        const uint32_t changes = s_display_settings ^ value;
+        s_display_settings = value;
+        if (changes & DISPLAY_THEME_MASK) {
+          prv_apply_theme();
+        }
+        if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
+          prv_apply_backlight();
+        }
       } else {
         s_backlight_reply_status = BacklightStatusStorageError;
       }
@@ -715,6 +775,7 @@ static void prv_connection_handler(bool connected) {
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_update_clock_state(tick_time);
+  prv_apply_theme();
   prv_update_health_state();
   prv_mark_dirty();
   prv_request_sun_times(false);
@@ -798,6 +859,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Could not store sun forecast");
   }
   prv_refresh_sun_buffers();
+  prv_apply_theme();
   prv_mark_dirty();
 }
 
@@ -874,6 +936,9 @@ static void prv_will_focus_handler(bool in_focus) {
 
 static void prv_did_focus_handler(bool in_focus) {
   s_has_focus = in_focus;
+  if (in_focus) {
+    prv_apply_theme();
+  }
   prv_apply_backlight();
 }
 
@@ -896,10 +961,10 @@ static void prv_area_did_change(void *context) {
 static void prv_init(void) {
   setlocale(LC_ALL, "");
   prv_load_persisted_sun();
-  if (persist_exists(PERSIST_KEY_BACKLIGHT)) {
-    const uint32_t stored = (uint32_t)persist_read_int(PERSIST_KEY_BACKLIGHT);
-    if (stored <= BACKLIGHT_MAX_SETTING) {
-      s_backlight_setting = stored;
+  if (persist_exists(PERSIST_KEY_DISPLAY)) {
+    const uint32_t stored = (uint32_t)persist_read_int(PERSIST_KEY_DISPLAY);
+    if (stored <= DISPLAY_SETTINGS_MASK) {
+      s_display_settings = stored;
     }
   }
   time_t now = time(NULL);
@@ -911,7 +976,7 @@ static void prv_init(void) {
   prv_update_battery_state(battery_state_service_peek());
 
   s_main_window = window_create();
-  window_set_background_color(s_main_window, GColorWhite);
+  prv_apply_theme();
   window_set_window_handlers(s_main_window, (WindowHandlers) {
     .load = prv_window_load,
     .unload = prv_window_unload

@@ -5,7 +5,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Simply Digital Backlight</title>
+  <title>Simply Digital Display</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -51,14 +51,15 @@
       background: #fff;
     }
     .preview img { width: 150px; height: auto; display: block; mix-blend-mode: multiply; }
+    .preview.dark img { filter: invert(1); }
     fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-    .toggle, #colors {
+    .settings-row, #colors {
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: .75rem;
       padding: .75rem;
     }
-    .toggle {
+    .settings-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -66,14 +67,30 @@
       min-height: 48px;
       font-weight: 650;
     }
+    .theme { display: block; margin-bottom: .75rem; padding-block: .5rem; }
+    .theme-options {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 .5rem;
+    }
+    .theme-options label {
+      display: flex;
+      align-items: center;
+      gap: .3rem;
+      min-height: 44px;
+      font-size: .9rem;
+      font-weight: 400;
+    }
+    .theme-options input { margin: 0; accent-color: var(--accent); }
     .toggle input { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent); }
-    .toggle-description {
-      display: block;
+    .setting-description {
       margin-top: .2rem;
       color: var(--muted);
       font-size: .8rem;
       font-weight: 400;
     }
+    .toggle-description { display: block; }
+    #theme-description { margin: .2rem 0; }
     #colors { margin-top: .75rem; }
     h2 { font-size: .95rem; margin: .85rem 0 .45rem; }
     .swatches {
@@ -149,7 +166,7 @@
 </head>
 <body>
   <main>
-    <h1>Backlight</h1>
+    <h1>Display</h1>
     <div class="bezel">
       <div class="preview" id="preview">
         <img src="data:image/png;base64,__WATCHFACE_PREVIEW_PNG__" width="200" height="228"
@@ -157,10 +174,21 @@
       </div>
     </div>
     <fieldset id="settings" disabled>
-      <label class="toggle">
+      <div class="settings-row theme" role="radiogroup" aria-labelledby="theme-label"
+           aria-describedby="theme-description">
+        <span id="theme-label">Theme</span>
+        <div class="theme-options">
+          <label><input id="light-theme" name="theme" type="radio" value="0" checked> Light</label>
+          <label><input id="dark-theme" name="theme" type="radio" value="1"> Dark</label>
+          <label><input id="quiet-theme" name="theme" type="radio" value="2"> Quiet Time</label>
+          <label><input id="sunset-theme" name="theme" type="radio" value="3"> Sunset to sunrise</label>
+        </div>
+        <p class="setting-description" id="theme-description"></p>
+      </div>
+      <label class="settings-row toggle">
         <span>
           <span id="backlight-label">Custom backlight color</span>
-          <span class="toggle-description" id="backlight-description">
+          <span class="setting-description toggle-description" id="backlight-description">
             Only for Simply Digital. Elsewhere, your Pebble settings apply.
           </span>
         </span>
@@ -205,9 +233,22 @@
     'use strict';
 
     const ENABLED = 0x1000000;
+    const THEME_SHIFT = 25;
+    const THEME_MASK = 3;
+    const DARK_THEME = 1;
+    const QUIET_TIME_THEME = 2;
+    const SUNSET_THEME = 3;
+    const DARK_DURING_QUIET_TIME = 1;
+    const DARK_WHILE_SUN_DOWN = 2;
     const DEFAULT_COLOR = 0xFFB000;
     const INPUT_DELAY = 250;
     const RESPONSE_TIMEOUT = 8000;
+    const themeDescriptions = [
+      'Always use the light theme.',
+      'Always use the dark theme.',
+      'Dark during Pebble Quiet Time, light otherwise.',
+      'Dark from local sunset to sunrise. Light when sun times are unavailable.'
+    ];
     // Match the Backlight Color presets in the Pebble mobile app.
     const presets = [
       ['Red', 0xFF0000], ['Orange', 0xFF7F00], ['Yellow', 0xFFFF00],
@@ -218,6 +259,8 @@
     ];
 
     const enabled = document.getElementById('enabled');
+    const themeOptions = [...document.querySelectorAll('input[name="theme"]')];
+    const themeDescription = document.getElementById('theme-description');
     const settings = document.getElementById('settings');
     const colors = document.getElementById('colors');
     const preview = document.getElementById('preview');
@@ -234,6 +277,7 @@
     }));
 
     let color = DEFAULT_COLOR;
+    let darkModes = 0;
     let applied = null;
     let busy = false;
     let timer;
@@ -247,8 +291,22 @@
       hex.setAttribute('aria-invalid', String(invalid));
     }
 
+    function selectedTheme() {
+      return Number(themeOptions.find(option => option.checked).value);
+    }
+
+    function renderTheme() {
+      const theme = selectedTheme();
+      const dark = theme === DARK_THEME ||
+          (theme === QUIET_TIME_THEME && (darkModes & DARK_DURING_QUIET_TIME) !== 0) ||
+          (theme === SUNSET_THEME && (darkModes & DARK_WHILE_SUN_DOWN) !== 0);
+      preview.classList.toggle('dark', dark);
+      themeDescription.textContent = themeDescriptions[theme];
+    }
+
     function renderColor(syncHex) {
       colors.hidden = !enabled.checked;
+      renderTheme();
       const formatted = colorHex(color);
       if (syncHex) {
         hex.value = formatted;
@@ -319,15 +377,17 @@
         return;
       }
       applied = reply.setting;
+      darkModes = reply.darkModes;
       color = applied & 0xFFFFFF;
       enabled.checked = (applied & ENABLED) !== 0;
+      themeOptions[(applied >> THEME_SHIFT) & THEME_MASK].checked = true;
       settings.disabled = false;
       renderColor(true);
       showStatus('Ready');
     }
 
     function selectedSetting() {
-      return color | (enabled.checked ? ENABLED : 0);
+      return color | (enabled.checked ? ENABLED : 0) | (selectedTheme() << THEME_SHIFT);
     }
 
     async function sendSetting() {
@@ -352,6 +412,8 @@
         return;
       }
       applied = setting;
+      darkModes = reply.darkModes;
+      renderTheme();
       if (timer === undefined && selectedSetting() !== applied) {
         sendSetting();
       } else if (selectedSetting() === applied && (!enabled.checked || hexError.hidden)) {
@@ -387,9 +449,11 @@
 
     addSwatches(document.getElementById('presets'), presets);
     renderColor(true);
-    enabled.addEventListener('change', () => {
-      renderColor(true);
-      scheduleSend(0);
+    [enabled, ...themeOptions].forEach(control => {
+      control.addEventListener('change', () => {
+        renderColor(true);
+        scheduleSend(0);
+      });
     });
     channels.forEach(({input}) => {
       input.addEventListener('input', () => updateFromSliders(INPUT_DELAY));

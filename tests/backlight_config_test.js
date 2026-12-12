@@ -39,11 +39,12 @@ function configure(type, setting) {
   });
 }
 
-function watchReply(id, setting, status = 0) {
+function watchReply(id, setting, status = 0, darkModes = 0) {
   handlers.appmessage({payload: {
     BACKLIGHT_REQUEST_ID: id,
     BACKLIGHT_SETTING: setting,
-    BACKLIGHT_STATUS: status
+    BACKLIGHT_STATUS: status,
+    DISPLAY_DARK_MODES: darkModes
   }});
 }
 
@@ -63,27 +64,27 @@ assert.equal(replies.length, 0);
 watchReply(read.payload.BACKLIGHT_REQUEST_ID + 1, 0);
 assert.equal(replies.length, 0);
 watchReply(read.payload.BACKLIGHT_REQUEST_ID, 0xFFB000);
-assert.deepEqual(replies.shift(), {ok: true, setting: 0xFFB000});
+assert.deepEqual(replies.shift(), {ok: true, setting: 0xFFB000, darkModes: 0});
 
-configure('setBacklight', 0x2000000);
+configure('setBacklight', 0x8000000);
 assert.deepEqual(replies.shift(), {ok: false, error: 'invalid'});
 assert.equal(messages.length, 0);
 
-configure('setBacklight', 0x1000000);
+configure('setBacklight', 0x7000000);
 const write = messages.shift();
-assert.equal(write.payload.BACKLIGHT_SETTING, 0x1000000);
+assert.equal(write.payload.BACKLIGHT_SETTING, 0x7000000);
 configure('getBacklight');
 assert.deepEqual(replies.shift(), {ok: false, error: 'busy'});
 write.nack();
 elapse(250);
 const retry = messages.shift();
 assert.deepEqual(retry.payload, write.payload);
-watchReply(retry.payload.BACKLIGHT_REQUEST_ID, 0x1000000);
-assert.deepEqual(replies.shift(), {ok: true, setting: 0x1000000});
+watchReply(retry.payload.BACKLIGHT_REQUEST_ID, 0x7000000, 0, 3);
+assert.deepEqual(replies.shift(), {ok: true, setting: 0x7000000, darkModes: 3});
 
 configure('setBacklight', 0);
 const failed = messages.shift();
-watchReply(failed.payload.BACKLIGHT_REQUEST_ID, 0x1000000, 2);
+watchReply(failed.payload.BACKLIGHT_REQUEST_ID, 0x7000000, 2);
 assert.deepEqual(replies.shift(), {ok: false, error: 'storage'});
 
 configure('getBacklight');

@@ -35,17 +35,22 @@ pebble install --phone <IP_ADDRESS>
 
 Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
 
-## Backlight color
+## Display settings
 
 Open the Simply Digital settings gear in the Pebble app while the watch is
-connected and showing Simply Digital. Custom backlight color is off by default.
-Turn it on to choose a Pebble preset, a retro color, or any six-digit RGB value.
+connected and showing Simply Digital. Light is the default. Choose Dark for
+a permanently dark watchface, Quiet Time to go dark during Pebble Quiet Time,
+or Sunset to sunrise for a dark watchface overnight. Sunset to sunrise uses
+the local sun times and displays the Light theme when they are unavailable.
+
+Turn on custom backlight color to choose a Pebble preset, a retro color, or any
+six-digit RGB value.
 The preview updates as you edit and the watch applies changes automatically.
 The settings page is bundled and works without internet access.
 
-The selected color is stored on the watch. System screens and notifications use
-your system backlight color. Brightness, duration and activation follow your
-watch settings.
+The theme and backlight settings are stored on the watch. System screens and
+notifications use your system backlight color. Brightness, duration and
+activation follow your watch settings.
 
 ## Android notification count
 

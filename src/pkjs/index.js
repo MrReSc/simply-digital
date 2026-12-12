@@ -12,7 +12,7 @@ var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
 var NOTIFICATION_COUNT_LIMIT = 200;
 var NOTIFICATION_COUNT_UNAVAILABLE = -1;
 var NOTIFICATION_RETRY_MS = 2000;
-var BACKLIGHT_MAX_SETTING = 0x1FFFFFF;
+var DISPLAY_MAX_SETTING = 0x7FFFFFF;
 var BACKLIGHT_TIMEOUT_MS = 6000;
 var BACKLIGHT_RETRY_MS = 250;
 var requestInProgress = false;
@@ -30,8 +30,8 @@ function sendToWatch(payload) {
   });
 }
 
-function isBacklightSetting(value) {
-  return Number.isInteger(value) && value >= 0 && value <= BACKLIGHT_MAX_SETTING;
+function isDisplaySetting(value) {
+  return Number.isInteger(value) && value >= 0 && value <= DISPLAY_MAX_SETTING;
 }
 
 function finishBacklightRequest(request, reply) {
@@ -47,7 +47,7 @@ function configMessage(event) {
   var message = event.data || {};
   var writing = message.type === 'setBacklight';
   if ((!writing && message.type !== 'getBacklight') ||
-      (writing && !isBacklightSetting(message.setting))) {
+      (writing && !isDisplaySetting(message.setting))) {
     event.respond({ok: false, error: 'invalid'});
     return;
   }
@@ -235,8 +235,12 @@ Pebble.addEventListener('ready', function() {
 Pebble.addEventListener('appmessage', function(event) {
   var payload = event.payload || {};
   if (pendingBacklightRequest && payload.BACKLIGHT_REQUEST_ID === pendingBacklightRequest.id) {
-    if (payload.BACKLIGHT_STATUS === 0 && isBacklightSetting(payload.BACKLIGHT_SETTING)) {
-      finishBacklightRequest(pendingBacklightRequest, {ok: true, setting: payload.BACKLIGHT_SETTING});
+    if (payload.BACKLIGHT_STATUS === 0 && isDisplaySetting(payload.BACKLIGHT_SETTING)) {
+      finishBacklightRequest(pendingBacklightRequest, {
+        ok: true,
+        setting: payload.BACKLIGHT_SETTING,
+        darkModes: payload.DISPLAY_DARK_MODES & 3
+      });
     } else {
       finishBacklightRequest(pendingBacklightRequest, {
         ok: false,
