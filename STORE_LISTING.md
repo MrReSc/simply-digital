@@ -42,6 +42,11 @@ successful refresh. The clock works without location access.
 Independent watchface; not an official Casio, Pebble or Core Devices app.
 Developed with the assistance of coding AI.
 
+## Release notes for 1.1.1
+
+Refreshes the preview images to show the Android notification count and the
+revised clock layout.
+
 ## Release notes for 1.1.0
 
 Adds an optional Android notification count. The battery icon and percentage
@@ -63,8 +68,6 @@ sun times and a monochrome rounded LCD layout.
 ## Upload assets
 
 - `build/simply-digital.pbw`
-- `store-assets/icon_80x80.png`
-- `store-assets/icon_144x144.png`
 - `store-assets/emery_screenshot_24h.png`
 - `store-assets/emery_screenshot_12h.png`
 

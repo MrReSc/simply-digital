@@ -64,10 +64,10 @@ dashes.
 
 ## Publication
 
-Use the PBW from `build/`, screenshots and icons in `store-assets/`, and the
-text in [STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and support
-links in the store entry. The build includes the complete licenses and notices
-in the PBW.
+Use the PBW from `build/`, the 200 × 228 Emery screenshots in `store-assets/`,
+and the text in [STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and
+support links in the store entry. The build includes the complete licenses and
+notices in the PBW.
 
 ## License
 
