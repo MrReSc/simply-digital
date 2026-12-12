@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 11 December 2026
+Last updated: 12 December 2026
 
 Simply Digital does not use accounts, analytics, advertising, or a server
 operated by the watchface developer.
@@ -15,6 +15,11 @@ The watch persists sunrise and sunset times by date for up to seven calendar
 days per refresh. No Health history or coordinates are stored by the
 watchface. Uninstalling the watchface removes its app-specific storage through
 PebbleOS.
+
+The watch also stores the chosen theme and custom backlight settings. These
+settings are exchanged with the Pebble settings page over the paired phone
+connection. The watchface reads Quiet Time on the watch when that theme is
+selected.
 
 ## Location and local sun-time calculation
 

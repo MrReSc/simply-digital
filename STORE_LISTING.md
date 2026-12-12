@@ -8,38 +8,20 @@ Platform: Pebble Time 2 (Emery)
 
 ## Short description
 
-A seven-segment clock with Android notification count, Health and sun times.
+Retro digital clock with automatic themes and custom RGB backlighting.
 
 ## Description
 
-Simply Digital combines a large retro seven-segment clock with a clean LCD
-layout, crisp pixel function labels, a bold pixel weekday, a reversed time-format
-indicator, and a rounded frame. The clock is centred in the space between the
-indicators above it and the divider below. It follows the watch's 12/24-hour
-setting and displays the localized weekday and date with year.
+Retro seven-segment watchface for Pebble Time 2. Choose a light or dark theme,
+switch automatically with Quiet Time or sun times, and set a custom backlight
+color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
+an optional Android notification count.
 
-See battery charge, daily steps, current heart rate, sunrise and sunset at a
-glance. The battery icon turns red below 20% charge. Large status values sit
-beside their labels and icons. Long values automatically use a smaller font.
-Unavailable Health and sun time values appear as dashes. The clock updates once
-per minute. There are no settings, accounts, ads or analytics.
+## Release notes for 1.2.0
 
-On Android, the optional notification count shows the number of active
-notifications with Pebble app 2.0.0 or later. Pebble filters out group summaries
-and ongoing entries such as media controls. An empty list shows `0`, and the
-field is hidden when notification data is unavailable. Only the count is sent
-to the watch.
-
-Health data stays on the watch. Sun times are calculated locally with SunCalc
-1.9.0, normally once per day, without web requests. Coordinates are not stored
-by the app. The phone's location provider may use GPS, Wi-Fi or cellular
-services. Daily refreshes use the paired phone and its location permission.
-The watch keeps up to seven days of calculated times for use when a refresh
-fails. The times are approximate and reflect the location from the last
-successful refresh. The clock works without location access.
-
-Independent watchface; not an official Casio, Pebble or Core Devices app.
-Developed with the assistance of coding AI.
+Adds light and dark themes, with automatic switching during Quiet Time or from
+sunset to sunrise. The Pebble app settings include a live preview and a custom
+RGB backlight color for Simply Digital.
 
 ## Release notes for 1.1.2
 

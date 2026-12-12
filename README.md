@@ -6,6 +6,8 @@ a large seven-segment clock, compact status rows and a rounded LCD-style frame.
 This watchface was developed with the assistance of coding AI.
 
 - Automatic 12/24-hour time and localized weekday.
+- Light and dark themes, with automatic switching during Quiet Time or at sunrise and sunset.
+- Optional custom RGB backlight color for Simply Digital.
 - Date with two-digit year and a graphical battery indicator.
 - Optional Android notification count.
 - Pebble Health steps and current heart rate when available.
@@ -38,15 +40,14 @@ Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
 ## Display settings
 
 Open the Simply Digital settings gear in the Pebble app while the watch is
-connected and showing Simply Digital. Light is the default. Choose Dark for
-a permanently dark watchface, Quiet Time to go dark during Pebble Quiet Time,
-or Sunset to sunrise for a dark watchface overnight. Sunset to sunrise uses
-the local sun times and displays the Light theme when they are unavailable.
+connected and showing Simply Digital. Under Theme, choose Light, Dark, Quiet
+Time, or Sunset to sunrise. Light is the default. Quiet Time uses the dark
+theme while Pebble Quiet Time is active. Sunset to sunrise uses the local sun
+times and displays the light theme when those times are unavailable.
 
 Turn on custom backlight color to choose a Pebble preset, a retro color, or any
-six-digit RGB value.
-The preview updates as you edit and the watch applies changes automatically.
-The settings page is bundled and works without internet access.
+six-digit RGB value. The preview updates as you edit and the watch applies
+changes automatically. The bundled settings page works without internet access.
 
 The theme and backlight settings are stored on the watch. System screens and
 notifications use your system backlight color. Brightness, duration and
@@ -83,7 +84,8 @@ dashes.
 Use the PBW from `build/`, the 200 × 228 Emery screenshots in `store-assets/`,
 and the text in [STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and
 support links in the store entry. The build includes the complete licenses and
-notices in the PBW.
+notices in the PBW. Capture the Store screenshots in Light before the final
+build, which embeds the 24-hour image in the settings page.
 
 ## License
 
