@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 MrReSc
 # SPDX-License-Identifier: Apache-2.0
 
+import base64
 import os
 import zipfile
 
@@ -8,7 +9,7 @@ top = '.'
 out = 'build'
 
 
-def include_distribution_notices(ctx):
+def finish_distribution_bundle(ctx):
     bundle = ctx.bldnode.make_node(ctx.env.BUNDLE_NAME).abspath()
     paths = [
         'LICENSE',
@@ -17,18 +18,22 @@ def include_distribution_notices(ctx):
         'LICENSES/DigitalNumbers-OFL-1.1.txt',
         'LICENSES/SunCalc-BSD-2-Clause.txt',
     ]
-    notices = {path: ctx.path.find_node(path).read('rb') for path in paths}
+    files = {path: ctx.path.find_node(path).read('rb') for path in paths}
+    # Embed the image so the bundled settings page can load it offline.
+    preview = ctx.path.find_node('store-assets/emery_screenshot_24h.png').read('rb')
+    config = ctx.path.find_node('config.html').read('rb')
+    files['config.html'] = config.replace(b'__WATCHFACE_PREVIEW_PNG__', base64.b64encode(preview))
     with zipfile.ZipFile(bundle) as archive:
         if all(path in archive.namelist() and archive.read(path) == data
-               for path, data in notices.items()):
+               for path, data in files.items()):
             return
         entries = [(info, archive.read(info.filename)) for info in archive.infolist()
-                   if info.filename not in notices]
+                   if info.filename not in files]
     temporary = bundle + '.tmp'
     with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for info, data in entries:
             archive.writestr(info, data)
-        for path, data in notices.items():
+        for path, data in files.items():
             archive.writestr(path, data)
     os.replace(temporary, bundle)
 
@@ -58,4 +63,4 @@ def build(ctx):
                    js=ctx.path.ant_glob(['src/pkjs/**/*.js',
                                          'src/pkjs/**/*.json']),
                    js_entry_file='src/pkjs/index.js')
-    ctx.add_post_fun(include_distribution_notices)
+    ctx.add_post_fun(finish_distribution_bundle)

@@ -35,10 +35,16 @@
 #define NOTIFICATION_COUNT_LIMIT 200
 #define NOTIFICATION_COUNT_UNAVAILABLE (-1)
 
+#define BACKLIGHT_COLOR_MASK 0xFFFFFFu
+#define BACKLIGHT_ENABLED (1u << 24)
+#define BACKLIGHT_DEFAULT 0xFFB000u
+#define BACKLIGHT_MAX_SETTING (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
+
 #define PERSIST_KEY_SUN_DATE 1
 #define PERSIST_KEY_SUNRISE_MINUTES 2
 #define PERSIST_KEY_SUNSET_MINUTES 3
 #define PERSIST_KEY_SUN_FORECAST 5
+#define PERSIST_KEY_BACKLIGHT 6
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
 #define SUN_FORECAST_DAYS 7
@@ -57,6 +63,12 @@ typedef struct {
   int16_t sunrise;
   int16_t sunset;
 } SunDay;
+
+typedef enum {
+  BacklightStatusOk,
+  BacklightStatusInvalid,
+  BacklightStatusStorageError
+} BacklightStatus;
 
 static Window *s_main_window;
 static Layer *s_canvas_layer;
@@ -83,6 +95,11 @@ static uint8_t s_battery_percent;
 static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
+static uint32_t s_backlight_setting = BACKLIGHT_DEFAULT;
+static uint32_t s_backlight_reply_id;
+static BacklightStatus s_backlight_reply_status;
+static bool s_has_focus;
+static bool s_area_obstructed;
 
 static void prv_mark_dirty(void) {
   if (s_canvas_layer) {
@@ -599,6 +616,58 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                      InfoIconSunset, "SET", s_sunset_buffer);
 }
 
+static void prv_apply_backlight(void) {
+  if (s_has_focus && !s_area_obstructed && (s_backlight_setting & BACKLIGHT_ENABLED)) {
+    light_set_color_rgb888(s_backlight_setting & BACKLIGHT_COLOR_MASK);
+  } else {
+    light_set_system_color();
+  }
+}
+
+static void prv_send_backlight_reply(void) {
+  if (s_outbox_busy || s_backlight_reply_id == 0) {
+    return;
+  }
+  DictionaryIterator *iterator;
+  if (app_message_outbox_begin(&iterator) != APP_MSG_OK) {
+    return;
+  }
+  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
+  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_backlight_setting);
+  dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
+  if (app_message_outbox_send() == APP_MSG_OK) {
+    s_outbox_busy = true;
+  }
+  s_backlight_reply_id = 0;
+}
+
+static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tuple *request) {
+  if (request->length != sizeof(uint32_t) ||
+      (request->type != TUPLE_INT && request->type != TUPLE_UINT) ||
+      request->value->uint32 == 0) {
+    return;
+  }
+  const Tuple *setting = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_SETTING);
+  s_backlight_reply_status = BacklightStatusOk;
+  if (setting) {
+    if (setting->length != sizeof(uint32_t) ||
+        (setting->type != TUPLE_INT && setting->type != TUPLE_UINT) ||
+        setting->value->uint32 > BACKLIGHT_MAX_SETTING) {
+      s_backlight_reply_status = BacklightStatusInvalid;
+    } else if (setting->value->uint32 != s_backlight_setting) {
+      const uint32_t value = setting->value->uint32;
+      if (persist_write_int(PERSIST_KEY_BACKLIGHT, (int32_t)value) == sizeof(int32_t)) {
+        s_backlight_setting = value;
+        prv_apply_backlight();
+      } else {
+        s_backlight_reply_status = BacklightStatusStorageError;
+      }
+    }
+  }
+  s_backlight_reply_id = request->value->uint32;
+  prv_send_backlight_reply();
+}
+
 static void prv_request_sun_times(bool retry_now) {
   if (s_outbox_busy || s_current_date == 0 ||
       s_sun_days[0].date == s_current_date ||
@@ -639,6 +708,7 @@ static void prv_connection_handler(bool connected) {
   if (connected) {
     prv_request_sun_times(true);
   } else {
+    s_backlight_reply_id = 0;
     prv_update_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
   }
 }
@@ -665,6 +735,10 @@ static void prv_battery_handler(BatteryChargeState state) {
 }
 
 static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
+  const Tuple *backlight_request = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID);
+  if (backlight_request) {
+    prv_handle_backlight_request(iterator, backlight_request);
+  }
   if (dict_find(iterator, MESSAGE_KEY_JS_READY)) {
     prv_request_sun_times(true);
   }
@@ -733,12 +807,14 @@ static void prv_inbox_dropped(AppMessageResult reason, void *context) {
 
 static void prv_outbox_sent(DictionaryIterator *iterator, void *context) {
   s_outbox_busy = false;
+  prv_send_backlight_reply();
 }
 
 static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason,
                               void *context) {
   s_outbox_busy = false;
   APP_LOG(APP_LOG_LEVEL_WARNING, "Outbox failed: %d", (int)reason);
+  prv_send_backlight_reply();
 }
 
 static void prv_load_persisted_sun(void) {
@@ -789,9 +865,43 @@ static void prv_window_unload(Window *window) {
   s_header_font = NULL;
 }
 
+static void prv_will_focus_handler(bool in_focus) {
+  if (!in_focus) {
+    s_has_focus = false;
+    prv_apply_backlight();
+  }
+}
+
+static void prv_did_focus_handler(bool in_focus) {
+  s_has_focus = in_focus;
+  prv_apply_backlight();
+}
+
+static void prv_area_will_change(GRect final_area, void *context) {
+  GRect bounds = layer_get_bounds(window_get_root_layer(s_main_window));
+  if (!grect_equal(&final_area, &bounds)) {
+    s_area_obstructed = true;
+    prv_apply_backlight();
+  }
+}
+
+static void prv_area_did_change(void *context) {
+  Layer *root = window_get_root_layer(s_main_window);
+  GRect bounds = layer_get_bounds(root);
+  GRect area = layer_get_unobstructed_bounds(root);
+  s_area_obstructed = !grect_equal(&bounds, &area);
+  prv_apply_backlight();
+}
+
 static void prv_init(void) {
   setlocale(LC_ALL, "");
   prv_load_persisted_sun();
+  if (persist_exists(PERSIST_KEY_BACKLIGHT)) {
+    const uint32_t stored = (uint32_t)persist_read_int(PERSIST_KEY_BACKLIGHT);
+    if (stored <= BACKLIGHT_MAX_SETTING) {
+      s_backlight_setting = stored;
+    }
+  }
   time_t now = time(NULL);
   struct tm *local_time = localtime(&now);
   if (local_time) {
@@ -806,7 +916,18 @@ static void prv_init(void) {
     .load = prv_window_load,
     .unload = prv_window_unload
   });
+  // Give system windows their normal color throughout the transition.
+  app_focus_service_subscribe_handlers((AppFocusHandlers) {
+    .will_focus = prv_will_focus_handler,
+    .did_focus = prv_did_focus_handler
+  });
   window_stack_push(s_main_window, true);
+  // Timeline Peek can cover the face without taking its app focus.
+  unobstructed_area_service_subscribe((UnobstructedAreaHandlers) {
+    .will_change = prv_area_will_change,
+    .did_change = prv_area_did_change
+  }, NULL);
+  prv_area_did_change(NULL);
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
   battery_state_service_subscribe(prv_battery_handler);
 #ifdef PBL_HEALTH
@@ -827,6 +948,8 @@ static void prv_init(void) {
 }
 
 static void prv_deinit(void) {
+  unobstructed_area_service_unsubscribe();
+  app_focus_service_unsubscribe();
   tick_timer_service_unsubscribe();
   battery_state_service_unsubscribe();
   connection_service_unsubscribe();

@@ -1,0 +1,433 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 MrReSc -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simply Digital Backlight</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #f5f3ed;
+      --card: #fff;
+      --ink: #242521;
+      --muted: #575951;
+      --line: #b9bbb2;
+      --accent: #355846;
+      --error: #9b382e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #1d1f1b;
+        --card: #272a24;
+        --ink: #f1f0e8;
+        --muted: #c2c5ba;
+        --line: #676c61;
+        --accent: #a8d4ba;
+        --error: #ffa79a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    main { max-width: 30rem; margin: auto; padding: 1rem; }
+    h1 { font-size: 1.375rem; margin: 0 0 .75rem; }
+    .bezel {
+      width: max-content;
+      margin: 0 auto 1rem;
+      padding: .5rem;
+      border-radius: 1rem;
+      background: #272c28;
+    }
+    .preview {
+      overflow: hidden;
+      isolation: isolate;
+      border-radius: .55rem;
+      background: #fff;
+    }
+    .preview img { width: 150px; height: auto; display: block; mix-blend-mode: multiply; }
+    fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+    .toggle, #colors {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: .75rem;
+      padding: .75rem;
+    }
+    .toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+      min-height: 48px;
+      font-weight: 650;
+    }
+    .toggle input { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent); }
+    .toggle-description {
+      display: block;
+      margin-top: .2rem;
+      color: var(--muted);
+      font-size: .8rem;
+      font-weight: 400;
+    }
+    #colors { margin-top: .75rem; }
+    h2 { font-size: .95rem; margin: .85rem 0 .45rem; }
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .35rem;
+    }
+    button, input { font: inherit; }
+    .swatch {
+      display: flex;
+      align-items: center;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: .2rem;
+      border: 1px solid transparent;
+      border-radius: .5rem;
+      padding: .35rem .12rem;
+      color: var(--ink);
+      background: transparent;
+      min-height: 3rem;
+      font-size: .73rem;
+      line-height: 1.16;
+    }
+    .swatch[aria-pressed="true"] {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    .chip { width: 80%; height: 1.3rem; border: 1px solid var(--line); border-radius: .25rem; }
+    .channel {
+      display: grid;
+      grid-template-columns: 3rem minmax(0, 1fr) 3ch;
+      gap: .5rem;
+      align-items: center;
+      font-size: .9rem;
+    }
+    .channel input { width: 100%; height: 44px; margin: 0; }
+    .channel span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    #red { accent-color: #d74f4b; }
+    #green { accent-color: #388458; }
+    #blue { accent-color: #4b75ca; }
+    .custom { display: flex; align-items: center; gap: .5rem; margin-top: .35rem; }
+    .custom-swatch, #hex {
+      height: 2.75rem;
+      border-radius: .4rem;
+      border: 1px solid var(--line);
+    }
+    .custom-swatch { width: 3.1rem; }
+    .hex-field { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+    #hex {
+      width: 8em;
+      min-width: 0;
+      max-width: 100%;
+      padding: .25rem .55rem;
+      background: var(--card);
+      color: var(--ink);
+      font-family: monospace;
+    }
+    #hex[aria-invalid="true"] { border-color: var(--error); }
+    #hex-error { margin: .35rem 0 0; color: var(--error); font-size: .85rem; }
+    .sync { display: flex; gap: .5rem; align-items: center; margin-top: .75rem; min-height: 2.5rem; }
+    #status { margin: 0; font-size: .85rem; color: var(--muted); }
+    #retry {
+      flex-shrink: 0;
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+      padding: .4rem .65rem;
+      min-height: 44px;
+      background: var(--card);
+      color: var(--ink);
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Backlight</h1>
+    <div class="bezel">
+      <div class="preview" id="preview">
+        <img src="data:image/png;base64,__WATCHFACE_PREVIEW_PNG__" width="200" height="228"
+             alt="Simply Digital watchface preview">
+      </div>
+    </div>
+    <fieldset id="settings" disabled>
+      <label class="toggle">
+        <span>
+          <span id="backlight-label">Custom backlight color</span>
+          <span class="toggle-description" id="backlight-description">
+            Only for Simply Digital. Elsewhere, your Pebble settings apply.
+          </span>
+        </span>
+        <input id="enabled" type="checkbox" role="switch" aria-controls="colors"
+               aria-labelledby="backlight-label" aria-describedby="backlight-description">
+      </label>
+      <section id="colors" hidden aria-label="Backlight color">
+        <div class="swatches" id="presets" role="group" aria-label="Color presets"></div>
+        <h2>Custom color</h2>
+        <label class="channel">
+          <span>Red</span>
+          <input id="red" type="range" min="0" max="255" value="255">
+          <span id="red-value" aria-hidden="true">255</span>
+        </label>
+        <label class="channel">
+          <span>Green</span>
+          <input id="green" type="range" min="0" max="255" value="176">
+          <span id="green-value" aria-hidden="true">176</span>
+        </label>
+        <label class="channel">
+          <span>Blue</span>
+          <input id="blue" type="range" min="0" max="255" value="0">
+          <span id="blue-value" aria-hidden="true">0</span>
+        </label>
+        <div class="custom">
+          <div class="custom-swatch" id="custom-swatch" aria-hidden="true"></div>
+          <label class="hex-field">
+            Hex
+            <input id="hex" type="text" value="#FFB000" aria-describedby="hex-error"
+                   autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7">
+          </label>
+        </div>
+        <p id="hex-error" hidden>Enter six hex digits, for example #FFB000.</p>
+      </section>
+    </fieldset>
+    <div class="sync">
+      <p id="status" role="status">Connect your watch and open Simply Digital.</p>
+      <button id="retry" type="button">Try again</button>
+    </div>
+  </main>
+  <script>
+    'use strict';
+
+    const ENABLED = 0x1000000;
+    const DEFAULT_COLOR = 0xFFB000;
+    const INPUT_DELAY = 250;
+    const RESPONSE_TIMEOUT = 8000;
+    // Match the Backlight Color presets in the Pebble mobile app.
+    const presets = [
+      ['Red', 0xFF0000], ['Orange', 0xFF7F00], ['Yellow', 0xFFFF00],
+      ['Lime', 0x7FFF00], ['Green', 0x00FF00], ['Cyan', 0x00FFFF],
+      ['Blue', 0x0000FF], ['Purple', 0x7F00FF], ['Magenta', 0xFF00FF],
+      ['Pink', 0xFF66CC], ['Warm White', 0xFFBFA2], ['Cool White', 0xFFFFFF],
+      ['Amber', DEFAULT_COLOR], ['LCD Green', 0xA8E050], ['Turquoise', 0x32E0C4], ['Ice Blue', 0x82B8FF]
+    ];
+
+    const enabled = document.getElementById('enabled');
+    const settings = document.getElementById('settings');
+    const colors = document.getElementById('colors');
+    const preview = document.getElementById('preview');
+    const customSwatch = document.getElementById('custom-swatch');
+    const hex = document.getElementById('hex');
+    const hexError = document.getElementById('hex-error');
+    const status = document.getElementById('status');
+    const retry = document.getElementById('retry');
+    const swatches = new Map();
+    const channels = ['red', 'green', 'blue'].map((name, index) => ({
+      input: document.getElementById(name),
+      readout: document.getElementById(name + '-value'),
+      shift: 16 - 8 * index
+    }));
+
+    let color = DEFAULT_COLOR;
+    let applied = null;
+    let busy = false;
+    let timer;
+
+    function colorHex(rgb) {
+      return '#' + rgb.toString(16).padStart(6, '0').toUpperCase();
+    }
+
+    function setHexError(invalid) {
+      hexError.hidden = !invalid;
+      hex.setAttribute('aria-invalid', String(invalid));
+    }
+
+    function renderColor(syncHex) {
+      colors.hidden = !enabled.checked;
+      const formatted = colorHex(color);
+      if (syncHex) {
+        hex.value = formatted;
+        setHexError(false);
+      }
+      customSwatch.style.backgroundColor = formatted;
+      swatches.forEach((button, rgb) => button.setAttribute('aria-pressed', String(rgb === color)));
+
+      const rgb = channels.map(({input, readout, shift}) => {
+        const value = (color >> shift) & 255;
+        input.value = value;
+        readout.textContent = value;
+        return value;
+      });
+      // Keep the black pixels legible even for very dark RGB values.
+      const light = rgb.map(value => Math.round(71 + value * .72));
+      preview.style.backgroundColor = enabled.checked ? 'rgb(' + light.join(', ') + ')' : '#fff';
+    }
+
+    function addSwatches(container, entries) {
+      for (const [label, rgb] of entries) {
+        const button = document.createElement('button');
+        const chip = document.createElement('span');
+        button.type = 'button';
+        button.className = 'swatch';
+        chip.className = 'chip';
+        chip.style.backgroundColor = colorHex(rgb);
+        button.append(chip, label);
+        button.addEventListener('click', () => {
+          color = rgb;
+          renderColor(true);
+          scheduleSend(0);
+        });
+        swatches.set(rgb, button);
+        container.appendChild(button);
+      }
+    }
+
+    function showStatus(message, retryAvailable = false) {
+      status.textContent = message;
+      retry.hidden = !retryAvailable;
+    }
+
+    async function watchRequest(message) {
+      let timeout;
+      try {
+        const deadline = new Promise(resolve => {
+          timeout = setTimeout(() => resolve(null), RESPONSE_TIMEOUT);
+        });
+        return await Promise.race([window.Pebble.sendMessage('pkjs', message), deadline]);
+      } catch (error) {
+        return null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function loadSetting() {
+      if (busy || !settings.disabled) {
+        return;
+      }
+      busy = true;
+      showStatus('Reading watch settings…');
+      const reply = await watchRequest({type: 'getBacklight'});
+      busy = false;
+      if (!reply || !reply.ok) {
+        showStatus('Connect your watch and open Simply Digital.', true);
+        return;
+      }
+      applied = reply.setting;
+      color = applied & 0xFFFFFF;
+      enabled.checked = (applied & ENABLED) !== 0;
+      settings.disabled = false;
+      renderColor(true);
+      showStatus('Ready');
+    }
+
+    function selectedSetting() {
+      return color | (enabled.checked ? ENABLED : 0);
+    }
+
+    async function sendSetting() {
+      if (busy || (enabled.checked && !hexError.hidden)) {
+        return;
+      }
+      const setting = selectedSetting();
+      if (setting === applied) {
+        showStatus('Applied to watch');
+        return;
+      }
+      busy = true;
+      showStatus('Applying…');
+      const reply = await watchRequest({type: 'setBacklight', setting});
+      busy = false;
+      if (!reply || !reply.ok || reply.setting !== setting) {
+        // The watch may have applied the change before the connection dropped.
+        applied = null;
+        showStatus(reply && reply.error === 'storage' ?
+            'The watch could not save this setting.' :
+            'Could not confirm the change. Check the watch connection.', true);
+        return;
+      }
+      applied = setting;
+      if (timer === undefined && selectedSetting() !== applied) {
+        sendSetting();
+      } else if (selectedSetting() === applied && (!enabled.checked || hexError.hidden)) {
+        showStatus('Applied to watch');
+      }
+    }
+
+    function cancelScheduledSend() {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+
+    function scheduleSend(delay) {
+      cancelScheduledSend();
+      if (delay === 0) {
+        sendSetting();
+      } else {
+        if (selectedSetting() !== applied) {
+          showStatus('Applying…');
+        }
+        timer = setTimeout(() => {
+          timer = undefined;
+          sendSetting();
+        }, delay);
+      }
+    }
+
+    function updateFromSliders(delay) {
+      color = channels.reduce((rgb, {input, shift}) => rgb | (input.valueAsNumber << shift), 0);
+      renderColor(true);
+      scheduleSend(delay);
+    }
+
+    addSwatches(document.getElementById('presets'), presets);
+    renderColor(true);
+    enabled.addEventListener('change', () => {
+      renderColor(true);
+      scheduleSend(0);
+    });
+    channels.forEach(({input}) => {
+      input.addEventListener('input', () => updateFromSliders(INPUT_DELAY));
+      input.addEventListener('change', () => updateFromSliders(0));
+    });
+    hex.addEventListener('input', () => {
+      const value = hex.value.trim().replace(/^#/, '');
+      const valid = /^[0-9a-f]{6}$/i.test(value);
+      setHexError(!valid);
+      if (!valid) {
+        cancelScheduledSend();
+        showStatus('');
+        return;
+      }
+      color = parseInt(value, 16);
+      renderColor(false);
+      scheduleSend(INPUT_DELAY);
+    });
+    hex.addEventListener('change', () => {
+      if (hexError.hidden) {
+        hex.value = colorHex(color);
+        scheduleSend(0);
+      }
+    });
+    retry.addEventListener('click', () => {
+      if (settings.disabled) {
+        loadSetting();
+      } else {
+        scheduleSend(0);
+      }
+    });
+    if (window.Pebble) {
+      window.Pebble.addEventListener('ready', event => {
+        if (event.target === 'pkjs') {
+          loadSetting();
+        }
+      });
+    }
+  </script>
+</body>
+</html>

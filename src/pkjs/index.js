@@ -12,10 +12,15 @@ var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
 var NOTIFICATION_COUNT_LIMIT = 200;
 var NOTIFICATION_COUNT_UNAVAILABLE = -1;
 var NOTIFICATION_RETRY_MS = 2000;
+var BACKLIGHT_MAX_SETTING = 0x1FFFFFF;
+var BACKLIGHT_TIMEOUT_MS = 6000;
+var BACKLIGHT_RETRY_MS = 250;
 var requestInProgress = false;
 var latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
 var deliveredNotificationCount = null;
 var notificationSendPending = false;
+var nextBacklightRequestId;
+var pendingBacklightRequest = null;
 
 function sendToWatch(payload) {
   Pebble.sendAppMessage(payload, function() {
@@ -23,6 +28,68 @@ function sendToWatch(payload) {
   }, function(error) {
     console.log('simply-digital: message failed: ' + JSON.stringify(error));
   });
+}
+
+function isBacklightSetting(value) {
+  return Number.isInteger(value) && value >= 0 && value <= BACKLIGHT_MAX_SETTING;
+}
+
+function finishBacklightRequest(request, reply) {
+  if (pendingBacklightRequest !== request) {
+    return;
+  }
+  pendingBacklightRequest = null;
+  clearTimeout(request.timeout);
+  request.respond(reply);
+}
+
+function configMessage(event) {
+  var message = event.data || {};
+  var writing = message.type === 'setBacklight';
+  if ((!writing && message.type !== 'getBacklight') ||
+      (writing && !isBacklightSetting(message.setting))) {
+    event.respond({ok: false, error: 'invalid'});
+    return;
+  }
+  if (pendingBacklightRequest) {
+    event.respond({ok: false, error: 'busy'});
+    return;
+  }
+
+  if (nextBacklightRequestId === undefined) {
+    nextBacklightRequestId = Date.now() % 0x40000000;
+  }
+  var payload = {BACKLIGHT_REQUEST_ID: ++nextBacklightRequestId};
+  if (writing) {
+    payload.BACKLIGHT_SETTING = message.setting;
+  }
+  var request = {
+    id: payload.BACKLIGHT_REQUEST_ID,
+    respond: function(reply) { event.respond(reply); }
+  };
+  pendingBacklightRequest = request;
+  request.timeout = setTimeout(function() {
+    finishBacklightRequest(request, {ok: false, error: 'connection'});
+  }, BACKLIGHT_TIMEOUT_MS);
+
+  function send(retry) {
+    if (pendingBacklightRequest !== request) {
+      return;
+    }
+    try {
+      Pebble.sendAppMessage(payload, function() {}, function() {
+        // Other watchface messages can briefly occupy the connection.
+        if (retry && pendingBacklightRequest === request) {
+          setTimeout(function() { send(false); }, BACKLIGHT_RETRY_MS);
+        } else {
+          finishBacklightRequest(request, {ok: false, error: 'connection'});
+        }
+      });
+    } catch (error) {
+      finishBacklightRequest(request, {ok: false, error: 'connection'});
+    }
+  }
+  send(true);
 }
 
 function sendNotificationCount() {
@@ -166,7 +233,20 @@ Pebble.addEventListener('ready', function() {
 });
 
 Pebble.addEventListener('appmessage', function(event) {
-  if (event.payload && event.payload.REQUEST_SUN) {
+  var payload = event.payload || {};
+  if (pendingBacklightRequest && payload.BACKLIGHT_REQUEST_ID === pendingBacklightRequest.id) {
+    if (payload.BACKLIGHT_STATUS === 0 && isBacklightSetting(payload.BACKLIGHT_SETTING)) {
+      finishBacklightRequest(pendingBacklightRequest, {ok: true, setting: payload.BACKLIGHT_SETTING});
+    } else {
+      finishBacklightRequest(pendingBacklightRequest, {
+        ok: false,
+        error: payload.BACKLIGHT_STATUS === 2 ? 'storage' : 'invalid'
+      });
+    }
+  }
+  if (payload.REQUEST_SUN) {
     requestSunTimes();
   }
 });
+
+Pebble.addEventListener('configmessage', configMessage);

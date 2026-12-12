@@ -24,9 +24,11 @@
       "watchface": true
     },
     "capabilities": [
+      "configurable",
       "health",
       "location"
     ],
+    "configPage": "config.html",
     "usesPermissions": [
       {
         "name": "Location",
@@ -46,7 +48,10 @@
       "SUNSET_MINUTES",
       "SUN_DATE",
       "SUN_FORECAST",
-      "NOTIFICATION_COUNT"
+      "NOTIFICATION_COUNT",
+      "BACKLIGHT_REQUEST_ID",
+      "BACKLIGHT_SETTING",
+      "BACKLIGHT_STATUS"
     ],
     "resources": {
       "media": [

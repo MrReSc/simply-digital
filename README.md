@@ -12,7 +12,7 @@ This watchface was developed with the assistance of coding AI.
 - Sunrise and sunset calculated locally on the paired phone with SunCalc 1.9.0.
 - Unavailable Health and sun time values appear as dashes.
 
-The clock updates once per minute and has no configuration page. Its 80 px
+The clock updates once per minute. Its 80 px
 Digital Numbers digits use compact spacing. The visible time is centred between
 the frame edges and between the indicators and the divider below. Status values
 use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. Crisp
@@ -34,6 +34,18 @@ pebble install --phone <IP_ADDRESS>
 ```
 
 Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
+
+## Backlight color
+
+Open the Simply Digital settings gear in the Pebble app while the watch is
+connected and showing Simply Digital. Custom backlight color is off by default.
+Turn it on to choose a Pebble preset, a retro color, or any six-digit RGB value.
+The preview updates as you edit and the watch applies changes automatically.
+The settings page is bundled and works without internet access.
+
+The selected color is stored on the watch. System screens and notifications use
+your system backlight color. Brightness, duration and activation follow your
+watch settings.
 
 ## Android notification count
 
