@@ -1,27 +1,26 @@
 # Simply Digital
 
-A monochrome retro-digital watchface for Pebble Time 2 (Emery, 200 × 228) with
+A retro-digital watchface for Pebble Time 2 (Emery, 200 × 228) with
 a large seven-segment clock, compact status rows and a rounded LCD-style frame.
 
 This watchface was developed with the assistance of coding AI.
 
 - Automatic 12/24-hour time and localized weekday.
-- Date with two-digit year and battery percentage with graphical charge level.
+- Date with two-digit year and a graphical battery indicator.
 - Optional Android notification count.
 - Pebble Health steps and current heart rate when available.
 - Sunrise and sunset calculated locally on the paired phone with SunCalc 1.9.0.
 - Unavailable Health and sun time values appear as dashes.
 
 The clock updates once per minute and has no configuration page. Its 80 px
-Digital Numbers digits use compact spacing and a one-pixel horizontal overdraw
-for stronger segments. The visible time is centred between the frame edges
-and between the indicators and the divider below. Status values use Pebble's
-Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. Crisp
+Digital Numbers digits use compact spacing. The visible time is centred between
+the frame edges and between the indicators and the divider below. Status values
+use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. Crisp
 5 × 7 pixel labels, a bold pixel weekday, and a reversed `24H`/`AM`/`PM`
 indicator give the interface its 1980s instrument-LCD style.
 The three status rows are each 32 px high and use aligned labels, icons and
-values. The battery icon and percentage sit above the clock beside the
-time-format indicator.
+values. The battery icon sits opposite the time-format indicator and turns red
+below 20% charge.
 
 ## Build and install
 

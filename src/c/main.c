@@ -20,9 +20,10 @@
 #define PIXEL_GLYPH_HEIGHT 7
 #define PIXEL_GLYPH_PITCH 6
 #define FRAME_RADIUS 8
-#define TIME_DIGIT_WIDTH 41
-#define TIME_DIGIT_GAP 4
+#define TIME_DIGIT_WIDTH 40
+#define TIME_DIGIT_GAP 3
 #define TIME_DIGIT_PITCH (TIME_DIGIT_WIDTH + TIME_DIGIT_GAP)
+#define COLON_GAP 4
 #define COLON_SIZE 6
 #define COLON_DOT_OFFSET 20
 #define TIME_INDICATOR_PADDING 2
@@ -30,7 +31,7 @@
 #define TIME_INDICATOR_HEIGHT (PIXEL_GLYPH_HEIGHT + 2 * TIME_INDICATOR_PADDING)
 #define BATTERY_BODY_WIDTH 17
 #define BATTERY_TERMINAL_WIDTH 2
-#define BATTERY_TEXT_GAP 4
+#define LOW_BATTERY_PERCENT 20
 #define NOTIFICATION_COUNT_LIMIT 200
 #define NOTIFICATION_COUNT_UNAVAILABLE (-1)
 
@@ -72,7 +73,6 @@ static char s_steps_buffer[12] = "--";
 static char s_heart_buffer[12] = "--";
 static char s_sunrise_buffer[8] = "--:--";
 static char s_sunset_buffer[8] = "--:--";
-static char s_battery_buffer[6] = "--%";
 
 static SunDay s_sun_days[SUN_FORECAST_DAYS];
 static int32_t s_current_date;
@@ -175,8 +175,6 @@ static void prv_update_clock_state(const struct tm *local_time) {
 
 static void prv_update_battery_state(BatteryChargeState state) {
   s_battery_percent = state.charge_percent > 100 ? 100 : state.charge_percent;
-  snprintf(s_battery_buffer, sizeof(s_battery_buffer), "%u%%",
-           (unsigned int)s_battery_percent);
 }
 
 static void prv_update_health_state(void) {
@@ -308,14 +306,14 @@ static void prv_draw_bold_pixel_text(GContext *ctx, const char *text,
   }
 }
 
-static void prv_draw_battery_icon(GContext *ctx, GPoint origin) {
+static void prv_draw_battery_icon(GContext *ctx, GPoint origin, GColor color) {
   const GRect body = GRect(origin.x, origin.y, BATTERY_BODY_WIDTH,
                            TIME_INDICATOR_HEIGHT);
   const GRect interior = GRect(origin.x + 2, origin.y + 2, body.size.w - 4,
                                body.size.h - 4);
-  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_color(ctx, color);
   graphics_draw_rect(ctx, body);
-  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_context_set_fill_color(ctx, color);
   graphics_fill_rect(ctx, GRect(origin.x + body.size.w, origin.y + 3,
                                 BATTERY_TERMINAL_WIDTH, body.size.h - 6), 0,
                      GCornerNone);
@@ -474,23 +472,23 @@ static void prv_draw_header(GContext *ctx, int width) {
 }
 
 static void prv_draw_time(GContext *ctx, GRect area) {
-  // Centre the ink rather than the advance boxes. These are the 80px raster
-  // bounds including the one-pixel overdraw, with exclusive right and bottom.
+  // Use the 80px raster bounds to centre the visible digits even when 1 leads.
+  // The right and bottom edges are exclusive.
   static const struct {
     uint8_t width;
     uint8_t right;
     uint8_t top;
     uint8_t bottom;
   } ink[10] = {
-    {41, 53, 16, 97}, {9, 53, 20, 93}, {41, 53, 16, 97},
-    {39, 54, 16, 97}, {41, 53, 20, 93}, {41, 53, 16, 97},
-    {41, 53, 16, 97}, {39, 54, 16, 93}, {41, 53, 16, 97},
-    {41, 53, 16, 93},
+    {40, 52, 16, 97}, {8, 52, 20, 93}, {40, 52, 16, 97},
+    {38, 53, 16, 97}, {40, 52, 20, 93}, {40, 52, 16, 97},
+    {40, 52, 16, 97}, {38, 53, 16, 93}, {40, 52, 16, 97},
+    {40, 52, 16, 93},
   };
 
   const int pair_width = TIME_DIGIT_PITCH + TIME_DIGIT_WIDTH;
-  const int colon_x = pair_width + TIME_DIGIT_GAP;
-  const int minutes_x = colon_x + COLON_SIZE + TIME_DIGIT_GAP;
+  const int colon_x = pair_width + COLON_GAP;
+  const int minutes_x = colon_x + COLON_SIZE + COLON_GAP;
   const int digit_slots[] = {0, TIME_DIGIT_PITCH, minutes_x,
                              minutes_x + TIME_DIGIT_PITCH};
   const int first_digit = s_time_buffer[0] - '0';
@@ -524,9 +522,6 @@ static void prv_draw_time(GContext *ctx, GRect area) {
     graphics_draw_text(ctx, glyph, s_time_font,
                        GRect(glyph_x, text_y, 70, 110),
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-    graphics_draw_text(ctx, glyph, s_time_font,
-                       GRect(glyph_x + 1, text_y, 70, 110),
-                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
   }
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, GRect(dot_x, dot_y - COLON_DOT_OFFSET,
@@ -536,14 +531,9 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 }
 
 static void prv_draw_time_indicators(GContext *ctx, int width) {
-  const int battery_text_x = CONTENT_MARGIN + BATTERY_BODY_WIDTH +
-      BATTERY_TERMINAL_WIDTH + BATTERY_TEXT_GAP;
-  prv_draw_battery_icon(ctx, GPoint(CONTENT_MARGIN, TIME_INDICATOR_Y));
-  // Gothic 18's visible digits start seven pixels below the text box.
-  graphics_context_set_text_color(ctx, GColorBlack);
-  graphics_draw_text(ctx, s_battery_buffer, s_info_font,
-                     GRect(battery_text_x, TIME_INDICATOR_Y - 7, 60, 24),
-                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
+  prv_draw_battery_icon(ctx, GPoint(CONTENT_MARGIN, TIME_INDICATOR_Y),
+                       low_battery ? GColorRed : GColorBlack);
 
   const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
   const int indicator_width = prv_pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
@@ -567,8 +557,7 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   const int first_info_y = second_info_y - 1 - STATUS_HEIGHT;
   const int time_top = TIME_INDICATOR_Y + TIME_INDICATOR_HEIGHT;
   const int time_bottom = first_info_y - 1;
-  const int time_margin = OUTER_MARGIN + 1;
-  const GRect time_area = GRect(time_margin, time_top, width - 2 * time_margin,
+  const GRect time_area = GRect(CONTENT_MARGIN, time_top, content_width,
                                 time_bottom - time_top);
 
   graphics_context_set_fill_color(ctx, GColorWhite);

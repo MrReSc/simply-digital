@@ -12,18 +12,17 @@ A seven-segment clock with Android notification count, Health and sun times.
 
 ## Description
 
-Simply Digital combines a large retro seven-segment clock with a clean
-black-and-white LCD layout, crisp pixel function labels, a bold pixel weekday,
-a reversed time-format indicator, and a rounded frame. The clock is centred
-in the space between the indicators above it and the divider below. It follows
-the watch's 12/24-hour setting and displays the localized weekday and date
-with year.
+Simply Digital combines a large retro seven-segment clock with a clean LCD
+layout, crisp pixel function labels, a bold pixel weekday, a reversed time-format
+indicator, and a rounded frame. The clock is centred in the space between the
+indicators above it and the divider below. It follows the watch's 12/24-hour
+setting and displays the localized weekday and date with year.
 
 See battery charge, daily steps, current heart rate, sunrise and sunset at a
-glance. Large status values sit beside their labels and icons. Long values
-automatically use a smaller font. Unavailable Health and sun time values appear
-as dashes. The clock updates once per minute. There are no settings, accounts,
-ads or analytics.
+glance. The battery icon turns red below 20% charge. Large status values sit
+beside their labels and icons. Long values automatically use a smaller font.
+Unavailable Health and sun time values appear as dashes. The clock updates once
+per minute. There are no settings, accounts, ads or analytics.
 
 On Android, the optional notification count shows the number of active
 notifications with Pebble app 2.0.0 or later. Pebble filters out group summaries
@@ -41,6 +40,11 @@ successful refresh. The clock works without location access.
 
 Independent watchface; not an official Casio, Pebble or Core Devices app.
 Developed with the assistance of coding AI.
+
+## Release notes for 1.1.2
+
+Refines the spacing between the clock digits, the colon and the frame. Removes
+the numeric battery readout and turns the battery icon red below 20% charge.
 
 ## Release notes for 1.1.1
 

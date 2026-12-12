@@ -2,7 +2,7 @@
   "name": "simply-digital",
   "author": "MrReSc",
   "description": "A monochrome seven-segment watchface for Pebble Time 2 with an Android notification count, health and local sun times.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "license": "Apache-2.0",
   "keywords": [
     "pebble-app",
