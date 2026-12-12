@@ -1,0 +1,24 @@
+{
+    "emery": {
+        "4.44": {
+            "qemu": {
+                "pid": 9,
+                "port": 33245,
+                "serial": 38799,
+                "gdb": 55913,
+                "monitor": 60805,
+                "vnc": true,
+                "sunlight": false
+            },
+            "pypkjs": {
+                "pid": 14,
+                "port": 50731,
+                "console": true
+            },
+            "version": "4.44",
+            "websockify": {
+                "pid": 16
+            }
+        }
+    }
+}
