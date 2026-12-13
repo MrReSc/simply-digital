@@ -41,8 +41,11 @@
 #define DISPLAY_QUIET_TIME_THEME (2u << 25)
 #define DISPLAY_SUNSET_THEME (3u << 25)
 #define DISPLAY_THEME_MASK (3u << 25)
+#define DISPLAY_HIDE_NOTIFICATIONS (1u << 27)
+#define BACKLIGHT_PRESET_SELECTED (1u << 28)
 #define BACKLIGHT_DEFAULT 0xFFB000u
-#define DISPLAY_SETTINGS_MASK (DISPLAY_THEME_MASK | BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
+#define DISPLAY_SETTINGS_MASK (BACKLIGHT_PRESET_SELECTED | DISPLAY_HIDE_NOTIFICATIONS | \
+                               DISPLAY_THEME_MASK | BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
 #define DARK_DURING_QUIET_TIME (1u << 0)
 #define DARK_WHILE_SUN_DOWN (1u << 1)
 
@@ -76,6 +79,11 @@ typedef enum {
   BacklightStatusStorageError
 } BacklightStatus;
 
+typedef struct {
+  uint32_t options;
+  uint32_t custom_color;
+} DisplaySettings;
+
 static Window *s_main_window;
 static Layer *s_canvas_layer;
 static GFont s_time_font;
@@ -103,7 +111,10 @@ static uint8_t s_battery_percent;
 static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
-static uint32_t s_display_settings = BACKLIGHT_DEFAULT;
+static DisplaySettings s_display_settings = {
+  .options = BACKLIGHT_DEFAULT,
+  .custom_color = BACKLIGHT_DEFAULT,
+};
 static uint32_t s_backlight_reply_id;
 static BacklightStatus s_backlight_reply_status;
 static bool s_has_focus;
@@ -334,9 +345,8 @@ static void prv_draw_bold_pixel_text(GContext *ctx, const char *text,
   }
 }
 
-static void prv_draw_battery_icon(GContext *ctx, GPoint origin, GColor color) {
-  const GRect body = GRect(origin.x, origin.y, BATTERY_BODY_WIDTH,
-                           TIME_INDICATOR_HEIGHT);
+static void prv_draw_battery_icon(GContext *ctx, GRect body, GColor color) {
+  const GPoint origin = body.origin;
   const GRect interior = GRect(origin.x + 2, origin.y + 2, body.size.w - 4,
                                body.size.h - 4);
   graphics_context_set_stroke_color(ctx, color);
@@ -475,6 +485,23 @@ static void prv_draw_header_notifications(GContext *ctx, GRect cell, int date_x)
   prv_draw_info_cell(ctx, cell, InfoIconNotification, "MSG", count);
 }
 
+static void prv_draw_header_battery(GContext *ctx, GRect cell) {
+  char percent[5];
+  snprintf(percent, sizeof(percent), "%u%%", (unsigned int)s_battery_percent);
+  const GSize text_size = graphics_text_layout_get_content_size(
+      percent, s_header_font, GRect(0, 0, 70, cell.size.h),
+      GTextOverflowModeFill, GTextAlignmentLeft);
+  prv_draw_pixel_text(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + 5),
+                      s_foreground_color);
+  prv_draw_battery_icon(ctx, GRect(cell.origin.x, cell.origin.y + 16, 16, 10),
+                       s_foreground_color);
+  graphics_context_set_text_color(ctx, s_foreground_color);
+  graphics_draw_text(ctx, percent, s_header_font,
+                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + 2,
+                           text_size.w + 2, text_size.h + 2),
+                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
 static void prv_draw_header(GContext *ctx, int width) {
   const GRect header_cell = GRect(CONTENT_MARGIN, OUTER_MARGIN + 1,
                                   width - 2 * CONTENT_MARGIN, STATUS_HEIGHT);
@@ -484,8 +511,12 @@ static void prv_draw_header(GContext *ctx, int width) {
       GTextOverflowModeFill, GTextAlignmentLeft);
   const int date_group_width = weekday_width + DATE_VALUE_GAP + date_size.w;
   const int date_x = header_cell.origin.x + header_cell.size.w - date_group_width;
+  if (s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) {
+    prv_draw_header_battery(ctx, header_cell);
+  } else {
+    prv_draw_header_notifications(ctx, header_cell, date_x);
+  }
   graphics_context_set_text_color(ctx, s_foreground_color);
-  prv_draw_header_notifications(ctx, header_cell, date_x);
   prv_draw_pixel_text(ctx, "DATE", GPoint(date_x, header_cell.origin.y + 5),
                       s_foreground_color);
   // The seven raster rows end at y+25, matching the date digits' ink bottom.
@@ -559,9 +590,12 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 }
 
 static void prv_draw_time_indicators(GContext *ctx, int width) {
-  const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
-  prv_draw_battery_icon(ctx, GPoint(CONTENT_MARGIN, TIME_INDICATOR_Y),
-                       low_battery ? GColorRed : s_foreground_color);
+  if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS)) {
+    const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
+    prv_draw_battery_icon(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
+                                    BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
+                         low_battery ? GColorRed : s_foreground_color);
+  }
 
   const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
   const int indicator_width = prv_pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
@@ -643,7 +677,7 @@ static bool prv_is_sun_down(void) {
 }
 
 static bool prv_is_dark_theme(void) {
-  switch (s_display_settings & DISPLAY_THEME_MASK) {
+  switch (s_display_settings.options & DISPLAY_THEME_MASK) {
     case DISPLAY_DARK_THEME:
       return true;
     case DISPLAY_QUIET_TIME_THEME:
@@ -668,8 +702,8 @@ static void prv_apply_theme(void) {
 }
 
 static void prv_apply_backlight(void) {
-  if (s_has_focus && !s_area_obstructed && (s_display_settings & BACKLIGHT_ENABLED)) {
-    light_set_color_rgb888(s_display_settings & BACKLIGHT_COLOR_MASK);
+  if (s_has_focus && !s_area_obstructed && (s_display_settings.options & BACKLIGHT_ENABLED)) {
+    light_set_color_rgb888(s_display_settings.options & BACKLIGHT_COLOR_MASK);
   } else {
     light_set_system_color();
   }
@@ -684,7 +718,8 @@ static void prv_send_backlight_reply(void) {
     return;
   }
   dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
-  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings);
+  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings.options);
+  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, s_display_settings.custom_color);
   dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
   const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
       (prv_is_sun_down() ? DARK_WHILE_SUN_DOWN : 0);
@@ -695,35 +730,57 @@ static void prv_send_backlight_reply(void) {
   s_backlight_reply_id = 0;
 }
 
+static bool prv_is_uint32_tuple(const Tuple *tuple) {
+  return tuple->length == sizeof(uint32_t) &&
+      (tuple->type == TUPLE_INT || tuple->type == TUPLE_UINT);
+}
+
+static bool prv_valid_display_settings(DisplaySettings settings) {
+  return settings.options <= DISPLAY_SETTINGS_MASK &&
+      settings.custom_color <= BACKLIGHT_COLOR_MASK &&
+      ((settings.options & BACKLIGHT_PRESET_SELECTED) ||
+       (settings.options & BACKLIGHT_COLOR_MASK) == settings.custom_color);
+}
+
+static BacklightStatus prv_set_display_settings(const Tuple *options, const Tuple *custom_color) {
+  if (!prv_is_uint32_tuple(options) || (custom_color && !prv_is_uint32_tuple(custom_color))) {
+    return BacklightStatusInvalid;
+  }
+  const DisplaySettings settings = {
+    .options = options->value->uint32,
+    .custom_color = custom_color ? custom_color->value->uint32 :
+        options->value->uint32 & BACKLIGHT_COLOR_MASK,
+  };
+  if (!prv_valid_display_settings(settings)) {
+    return BacklightStatusInvalid;
+  }
+  const uint32_t changes = s_display_settings.options ^ settings.options;
+  if (!changes && s_display_settings.custom_color == settings.custom_color) {
+    return BacklightStatusOk;
+  }
+  if (persist_write_data(PERSIST_KEY_DISPLAY, &settings, sizeof(settings)) != sizeof(settings)) {
+    return BacklightStatusStorageError;
+  }
+  s_display_settings = settings;
+  if (changes & DISPLAY_THEME_MASK) {
+    prv_apply_theme();
+  }
+  if (changes & DISPLAY_HIDE_NOTIFICATIONS) {
+    prv_mark_dirty();
+  }
+  if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
+    prv_apply_backlight();
+  }
+  return BacklightStatusOk;
+}
+
 static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tuple *request) {
-  if (request->length != sizeof(uint32_t) ||
-      (request->type != TUPLE_INT && request->type != TUPLE_UINT) ||
-      request->value->uint32 == 0) {
+  if (!prv_is_uint32_tuple(request) || request->value->uint32 == 0) {
     return;
   }
-  const Tuple *setting = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_SETTING);
-  s_backlight_reply_status = BacklightStatusOk;
-  if (setting) {
-    if (setting->length != sizeof(uint32_t) ||
-        (setting->type != TUPLE_INT && setting->type != TUPLE_UINT) ||
-        setting->value->uint32 > DISPLAY_SETTINGS_MASK) {
-      s_backlight_reply_status = BacklightStatusInvalid;
-    } else if (setting->value->uint32 != s_display_settings) {
-      const uint32_t value = setting->value->uint32;
-      if (persist_write_int(PERSIST_KEY_DISPLAY, (int32_t)value) == sizeof(int32_t)) {
-        const uint32_t changes = s_display_settings ^ value;
-        s_display_settings = value;
-        if (changes & DISPLAY_THEME_MASK) {
-          prv_apply_theme();
-        }
-        if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
-          prv_apply_backlight();
-        }
-      } else {
-        s_backlight_reply_status = BacklightStatusStorageError;
-      }
-    }
-  }
+  const Tuple *options = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_SETTING);
+  const Tuple *custom_color = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR);
+  s_backlight_reply_status = options ? prv_set_display_settings(options, custom_color) : BacklightStatusOk;
   s_backlight_reply_id = request->value->uint32;
   prv_send_backlight_reply();
 }
@@ -958,15 +1015,26 @@ static void prv_area_did_change(void *context) {
   prv_apply_backlight();
 }
 
+static void prv_load_display_settings(void) {
+  const int size = persist_get_size(PERSIST_KEY_DISPLAY);
+  DisplaySettings settings;
+  if (size == sizeof(uint32_t)) {
+    // Older versions stored a single color, so use it as the initial custom color.
+    settings.options = (uint32_t)persist_read_int(PERSIST_KEY_DISPLAY);
+    settings.custom_color = settings.options & BACKLIGHT_COLOR_MASK;
+  } else if (size != sizeof(settings) ||
+             persist_read_data(PERSIST_KEY_DISPLAY, &settings, sizeof(settings)) != sizeof(settings)) {
+    return;
+  }
+  if (prv_valid_display_settings(settings)) {
+    s_display_settings = settings;
+  }
+}
+
 static void prv_init(void) {
   setlocale(LC_ALL, "");
   prv_load_persisted_sun();
-  if (persist_exists(PERSIST_KEY_DISPLAY)) {
-    const uint32_t stored = (uint32_t)persist_read_int(PERSIST_KEY_DISPLAY);
-    if (stored <= DISPLAY_SETTINGS_MASK) {
-      s_display_settings = stored;
-    }
-  }
+  prv_load_display_settings();
   time_t now = time(NULL);
   struct tm *local_time = localtime(&now);
   if (local_time) {

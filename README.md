@@ -21,8 +21,8 @@ use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. 
 5 × 7 pixel labels, a bold pixel weekday, and a reversed `24H`/`AM`/`PM`
 indicator give the interface its 1980s instrument-LCD style.
 The three status rows are each 32 px high and use aligned labels, icons and
-values. The battery icon sits opposite the time-format indicator and turns red
-below 20% charge.
+values. With the notification count enabled, the battery icon sits opposite
+the time-format indicator and turns red below 20% charge.
 
 ## Build and install
 
@@ -45,11 +45,15 @@ Time, or Sunset to sunrise. Light is the default. Quiet Time uses the dark
 theme while Pebble Quiet Time is active. Sunset to sunrise uses the local sun
 times and displays the light theme when those times are unavailable.
 
-Turn on custom backlight color to choose a Pebble preset, a retro color, or any
-six-digit RGB value. The preview updates as you edit and the watch applies
-changes automatically. The bundled settings page works without internet access.
+Turn off Show notification count to display the battery icon and percentage
+next to the date. This layout also works on iPhone.
 
-The theme and backlight settings are stored on the watch. System screens and
+Turn on custom backlight color to choose a Pebble preset, a retro color, or any
+six-digit RGB value. The preview stays visible at the top as you scroll and
+updates as you edit. The watch applies changes automatically. The bundled
+settings page works without internet access.
+
+Display settings are stored on the watch. System screens and
 notifications use your system backlight color. Brightness, duration and
 activation follow your watch settings.
 

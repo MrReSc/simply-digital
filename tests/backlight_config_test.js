@@ -32,19 +32,20 @@ vm.runInNewContext(fs.readFileSync(scriptPath, 'utf8'), {
   }
 });
 
-function configure(type, setting) {
+function configure(type, setting, customColor) {
   handlers.configmessage({
-    data: {type, setting},
+    data: {type, setting, customColor},
     respond(reply) { replies.push({...reply}); }
   });
 }
 
-function watchReply(id, setting, status = 0, darkModes = 0) {
+function watchReply(id, setting, status = 0, darkModes = 0, customColor) {
   handlers.appmessage({payload: {
     BACKLIGHT_REQUEST_ID: id,
     BACKLIGHT_SETTING: setting,
     BACKLIGHT_STATUS: status,
-    DISPLAY_DARK_MODES: darkModes
+    DISPLAY_DARK_MODES: darkModes,
+    BACKLIGHT_CUSTOM_COLOR: customColor
   }});
 }
 
@@ -64,27 +65,34 @@ assert.equal(replies.length, 0);
 watchReply(read.payload.BACKLIGHT_REQUEST_ID + 1, 0);
 assert.equal(replies.length, 0);
 watchReply(read.payload.BACKLIGHT_REQUEST_ID, 0xFFB000);
-assert.deepEqual(replies.shift(), {ok: true, setting: 0xFFB000, darkModes: 0});
+assert.deepEqual(replies.shift(), {ok: true, setting: 0xFFB000, darkModes: 0, customColor: 0xFFB000});
 
-configure('setBacklight', 0x8000000);
+configure('setBacklight', 0x20000000);
 assert.deepEqual(replies.shift(), {ok: false, error: 'invalid'});
 assert.equal(messages.length, 0);
 
-configure('setBacklight', 0x7000000);
+configure('setBacklight', 0, 0x1000000);
+assert.deepEqual(replies.shift(), {ok: false, error: 'invalid'});
+assert.equal(messages.length, 0);
+
+const amberPreset = 0x1FD33B08;
+const customColor = 0x12AB34;
+configure('setBacklight', amberPreset, customColor);
 const write = messages.shift();
-assert.equal(write.payload.BACKLIGHT_SETTING, 0x7000000);
+assert.equal(write.payload.BACKLIGHT_SETTING, amberPreset);
+assert.equal(write.payload.BACKLIGHT_CUSTOM_COLOR, customColor);
 configure('getBacklight');
 assert.deepEqual(replies.shift(), {ok: false, error: 'busy'});
 write.nack();
 elapse(250);
 const retry = messages.shift();
 assert.deepEqual(retry.payload, write.payload);
-watchReply(retry.payload.BACKLIGHT_REQUEST_ID, 0x7000000, 0, 3);
-assert.deepEqual(replies.shift(), {ok: true, setting: 0x7000000, darkModes: 3});
+watchReply(retry.payload.BACKLIGHT_REQUEST_ID, amberPreset, 0, 3, customColor);
+assert.deepEqual(replies.shift(), {ok: true, setting: amberPreset, darkModes: 3, customColor});
 
 configure('setBacklight', 0);
 const failed = messages.shift();
-watchReply(failed.payload.BACKLIGHT_REQUEST_ID, 0x7000000, 2);
+watchReply(failed.payload.BACKLIGHT_REQUEST_ID, amberPreset, 2, 0, customColor);
 assert.deepEqual(replies.shift(), {ok: false, error: 'storage'});
 
 configure('getBacklight');

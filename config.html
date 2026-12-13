@@ -5,7 +5,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Simply Digital Display</title>
+  <title>Simply Digital</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -16,6 +16,7 @@
       --line: #b9bbb2;
       --accent: #355846;
       --error: #9b382e;
+      --preview-width: clamp(90px, 34vh, 150px);
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -31,15 +32,24 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
       color: var(--ink);
       background: var(--paper);
       font: 16px/1.4 system-ui, sans-serif;
     }
-    main { max-width: 30rem; margin: auto; padding: 1rem; }
-    h1 { font-size: 1.375rem; margin: 0 0 .75rem; }
+    main {
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      padding: 0 max(1rem, calc((100% - 28rem) / 2)) 1rem;
+    }
+    .preview-header { padding: .5rem 0 .75rem; }
     .bezel {
       width: max-content;
-      margin: 0 auto 1rem;
+      margin: 0 auto;
       padding: .5rem;
       border-radius: 1rem;
       background: #272c28;
@@ -50,8 +60,12 @@
       border-radius: .55rem;
       background: #fff;
     }
-    .preview img { width: 150px; height: auto; display: block; mix-blend-mode: multiply; }
+    .preview img { width: var(--preview-width); height: auto; mix-blend-mode: multiply; }
+    .preview img:not([hidden]) { display: block; }
     .preview.dark img { filter: invert(1); }
+    .preview.backlit { --ink-filter: contrast(.66) brightness(1.21); }
+    .preview.backlit img { filter: var(--ink-filter); }
+    .preview.backlit.dark img { filter: invert(1) var(--ink-filter); }
     fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
     .settings-row, #colors {
       background: var(--card);
@@ -83,6 +97,7 @@
     }
     .theme-options input { margin: 0; accent-color: var(--accent); }
     .toggle input { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent); }
+    .toggle + .toggle { margin-top: .75rem; }
     .setting-description {
       margin-top: .2rem;
       color: var(--muted);
@@ -114,7 +129,7 @@
       font-size: .73rem;
       line-height: 1.16;
     }
-    .swatch[aria-pressed="true"] {
+    .swatch[aria-pressed="true"], .custom-swatch[aria-pressed="true"] {
       border-color: var(--accent);
       box-shadow: inset 0 0 0 1px var(--accent);
     }
@@ -165,14 +180,17 @@
   </style>
 </head>
 <body>
-  <main>
-    <h1>Display</h1>
+  <div class="preview-header">
     <div class="bezel">
       <div class="preview" id="preview">
-        <img src="data:image/png;base64,__WATCHFACE_PREVIEW_PNG__" width="200" height="228"
-             alt="Simply Digital watchface preview">
+        <img id="notification-preview" src="data:image/png;base64,__WATCHFACE_PREVIEW_PNG__"
+             width="200" height="228" alt="Simply Digital preview with notification count">
+        <img id="battery-preview" src="data:image/png;base64,__WATCHFACE_BATTERY_PREVIEW_PNG__"
+             width="200" height="228" alt="Simply Digital preview with battery percentage" hidden>
       </div>
     </div>
+  </div>
+  <main>
     <fieldset id="settings" disabled>
       <div class="settings-row theme" role="radiogroup" aria-labelledby="theme-label"
            aria-describedby="theme-description">
@@ -185,6 +203,16 @@
         </div>
         <p class="setting-description" id="theme-description"></p>
       </div>
+      <label class="settings-row toggle">
+        <span>
+          <span id="notifications-label">Show notification count</span>
+          <span class="setting-description toggle-description" id="notifications-description">
+            Turn off to show the battery percentage next to the date.
+          </span>
+        </span>
+        <input id="notifications" type="checkbox" role="switch" checked
+               aria-labelledby="notifications-label" aria-describedby="notifications-description">
+      </label>
       <label class="settings-row toggle">
         <span>
           <span id="backlight-label">Custom backlight color</span>
@@ -214,7 +242,8 @@
           <span id="blue-value" aria-hidden="true">0</span>
         </label>
         <div class="custom">
-          <div class="custom-swatch" id="custom-swatch" aria-hidden="true"></div>
+          <button class="custom-swatch" id="custom-swatch" type="button"
+                  aria-label="Use custom color" aria-pressed="true"></button>
           <label class="hex-field">
             Hex
             <input id="hex" type="text" value="#FFB000" aria-describedby="hex-error"
@@ -235,6 +264,8 @@
     const ENABLED = 0x1000000;
     const THEME_SHIFT = 25;
     const THEME_MASK = 3;
+    const HIDE_NOTIFICATIONS = 1 << 27;
+    const PRESET_SELECTED = 1 << 28;
     const DARK_THEME = 1;
     const QUIET_TIME_THEME = 2;
     const SUNSET_THEME = 3;
@@ -255,15 +286,18 @@
       ['Lime', 0x7FFF00], ['Green', 0x00FF00], ['Cyan', 0x00FFFF],
       ['Blue', 0x0000FF], ['Purple', 0x7F00FF], ['Magenta', 0xFF00FF],
       ['Pink', 0xFF66CC], ['Warm White', 0xFFBFA2], ['Cool White', 0xFFFFFF],
-      ['Amber', DEFAULT_COLOR], ['LCD Green', 0xA8E050], ['Turquoise', 0x32E0C4], ['Ice Blue', 0x82B8FF]
+      ['Amber', 0xD33B08], ['LCD Green', 0xA8E050], ['Turquoise', 0x32E0C4], ['Ice Blue', 0x82B8FF]
     ];
 
     const enabled = document.getElementById('enabled');
+    const notifications = document.getElementById('notifications');
     const themeOptions = [...document.querySelectorAll('input[name="theme"]')];
     const themeDescription = document.getElementById('theme-description');
     const settings = document.getElementById('settings');
     const colors = document.getElementById('colors');
     const preview = document.getElementById('preview');
+    const notificationPreview = document.getElementById('notification-preview');
+    const batteryPreview = document.getElementById('battery-preview');
     const customSwatch = document.getElementById('custom-swatch');
     const hex = document.getElementById('hex');
     const hexError = document.getElementById('hex-error');
@@ -276,7 +310,8 @@
       shift: 16 - 8 * index
     }));
 
-    let color = DEFAULT_COLOR;
+    let customColor = DEFAULT_COLOR;
+    let presetColor = null;
     let darkModes = 0;
     let applied = null;
     let busy = false;
@@ -284,6 +319,14 @@
 
     function colorHex(rgb) {
       return '#' + rgb.toString(16).padStart(6, '0').toUpperCase();
+    }
+
+    function previewColor(rgb) {
+      const [red, green, blue] = [16, 8, 0].map(shift => (rgb >> shift) & 255);
+      const gray = (red + green + blue) / 3;
+      // Blend toward gray to approximate the softer tint on the watch.
+      const tint = [red, green, blue].map(value => Math.round(78 + gray * .07 + value * .47));
+      return 'rgb(' + tint.join(', ') + ')';
     }
 
     function setHexError(invalid) {
@@ -295,35 +338,35 @@
       return Number(themeOptions.find(option => option.checked).value);
     }
 
-    function renderTheme() {
+    function renderPreview() {
       const theme = selectedTheme();
       const dark = theme === DARK_THEME ||
           (theme === QUIET_TIME_THEME && (darkModes & DARK_DURING_QUIET_TIME) !== 0) ||
           (theme === SUNSET_THEME && (darkModes & DARK_WHILE_SUN_DOWN) !== 0);
       preview.classList.toggle('dark', dark);
+      notificationPreview.hidden = !notifications.checked;
+      batteryPreview.hidden = notifications.checked;
       themeDescription.textContent = themeDescriptions[theme];
     }
 
     function renderColor(syncHex) {
       colors.hidden = !enabled.checked;
-      renderTheme();
-      const formatted = colorHex(color);
+      renderPreview();
       if (syncHex) {
-        hex.value = formatted;
+        hex.value = colorHex(customColor);
         setHexError(false);
       }
-      customSwatch.style.backgroundColor = formatted;
-      swatches.forEach((button, rgb) => button.setAttribute('aria-pressed', String(rgb === color)));
+      customSwatch.style.backgroundColor = previewColor(customColor);
+      customSwatch.setAttribute('aria-pressed', String(presetColor === null));
+      preview.classList.toggle('backlit', enabled.checked);
+      preview.style.backgroundColor = enabled.checked ? previewColor(presetColor ?? customColor) : '#fff';
+      swatches.forEach((button, rgb) => button.setAttribute('aria-pressed', String(rgb === presetColor)));
 
-      const rgb = channels.map(({input, readout, shift}) => {
-        const value = (color >> shift) & 255;
+      channels.forEach(({input, readout, shift}) => {
+        const value = (customColor >> shift) & 255;
         input.value = value;
         readout.textContent = value;
-        return value;
       });
-      // Keep the black pixels legible even for very dark RGB values.
-      const light = rgb.map(value => Math.round(71 + value * .72));
-      preview.style.backgroundColor = enabled.checked ? 'rgb(' + light.join(', ') + ')' : '#fff';
     }
 
     function addSwatches(container, entries) {
@@ -333,10 +376,10 @@
         button.type = 'button';
         button.className = 'swatch';
         chip.className = 'chip';
-        chip.style.backgroundColor = colorHex(rgb);
+        chip.style.backgroundColor = previewColor(rgb);
         button.append(chip, label);
         button.addEventListener('click', () => {
-          color = rgb;
+          presetColor = rgb;
           renderColor(true);
           scheduleSend(0);
         });
@@ -376,34 +419,42 @@
         showStatus('Connect your watch and open Simply Digital.', true);
         return;
       }
-      applied = reply.setting;
+      applied = reply;
       darkModes = reply.darkModes;
-      color = applied & 0xFFFFFF;
-      enabled.checked = (applied & ENABLED) !== 0;
-      themeOptions[(applied >> THEME_SHIFT) & THEME_MASK].checked = true;
+      customColor = reply.customColor;
+      presetColor = (reply.setting & PRESET_SELECTED) !== 0 ? reply.setting & 0xFFFFFF : null;
+      enabled.checked = (reply.setting & ENABLED) !== 0;
+      notifications.checked = (reply.setting & HIDE_NOTIFICATIONS) === 0;
+      themeOptions[(reply.setting >> THEME_SHIFT) & THEME_MASK].checked = true;
       settings.disabled = false;
       renderColor(true);
       showStatus('Ready');
     }
 
     function selectedSetting() {
-      return color | (enabled.checked ? ENABLED : 0) | (selectedTheme() << THEME_SHIFT);
+      return (presetColor ?? customColor) | (enabled.checked ? ENABLED : 0) |
+          (selectedTheme() << THEME_SHIFT) | (notifications.checked ? 0 : HIDE_NOTIFICATIONS) |
+          (presetColor === null ? 0 : PRESET_SELECTED);
+    }
+
+    function settingsApplied() {
+      return applied && applied.setting === selectedSetting() && applied.customColor === customColor;
     }
 
     async function sendSetting() {
       if (busy || (enabled.checked && !hexError.hidden)) {
         return;
       }
-      const setting = selectedSetting();
-      if (setting === applied) {
+      if (settingsApplied()) {
         showStatus('Applied to watch');
         return;
       }
+      const request = {type: 'setBacklight', setting: selectedSetting(), customColor};
       busy = true;
       showStatus('Applying…');
-      const reply = await watchRequest({type: 'setBacklight', setting});
+      const reply = await watchRequest(request);
       busy = false;
-      if (!reply || !reply.ok || reply.setting !== setting) {
+      if (!reply || !reply.ok || reply.setting !== request.setting || reply.customColor !== request.customColor) {
         // The watch may have applied the change before the connection dropped.
         applied = null;
         showStatus(reply && reply.error === 'storage' ?
@@ -411,12 +462,12 @@
             'Could not confirm the change. Check the watch connection.', true);
         return;
       }
-      applied = setting;
+      applied = reply;
       darkModes = reply.darkModes;
-      renderTheme();
-      if (timer === undefined && selectedSetting() !== applied) {
+      renderPreview();
+      if (timer === undefined && !settingsApplied()) {
         sendSetting();
-      } else if (selectedSetting() === applied && (!enabled.checked || hexError.hidden)) {
+      } else if (settingsApplied() && (!enabled.checked || hexError.hidden)) {
         showStatus('Applied to watch');
       }
     }
@@ -431,7 +482,7 @@
       if (delay === 0) {
         sendSetting();
       } else {
-        if (selectedSetting() !== applied) {
+        if (!settingsApplied()) {
           showStatus('Applying…');
         }
         timer = setTimeout(() => {
@@ -442,14 +493,20 @@
     }
 
     function updateFromSliders(delay) {
-      color = channels.reduce((rgb, {input, shift}) => rgb | (input.valueAsNumber << shift), 0);
+      customColor = channels.reduce((rgb, {input, shift}) => rgb | (input.valueAsNumber << shift), 0);
+      presetColor = null;
       renderColor(true);
       scheduleSend(delay);
     }
 
     addSwatches(document.getElementById('presets'), presets);
     renderColor(true);
-    [enabled, ...themeOptions].forEach(control => {
+    customSwatch.addEventListener('click', () => {
+      presetColor = null;
+      renderColor(true);
+      scheduleSend(0);
+    });
+    [enabled, notifications, ...themeOptions].forEach(control => {
       control.addEventListener('change', () => {
         renderColor(true);
         scheduleSend(0);
@@ -468,13 +525,14 @@
         showStatus('');
         return;
       }
-      color = parseInt(value, 16);
+      customColor = parseInt(value, 16);
+      presetColor = null;
       renderColor(false);
       scheduleSend(INPUT_DELAY);
     });
     hex.addEventListener('change', () => {
       if (hexError.hidden) {
-        hex.value = colorHex(color);
+        hex.value = colorHex(customColor);
         scheduleSend(0);
       }
     });

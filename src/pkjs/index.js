@@ -12,7 +12,8 @@ var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
 var NOTIFICATION_COUNT_LIMIT = 200;
 var NOTIFICATION_COUNT_UNAVAILABLE = -1;
 var NOTIFICATION_RETRY_MS = 2000;
-var DISPLAY_MAX_SETTING = 0x7FFFFFF;
+var DISPLAY_MAX_SETTING = 0x1FFFFFFF;
+var BACKLIGHT_COLOR_MASK = 0xFFFFFF;
 var BACKLIGHT_TIMEOUT_MS = 6000;
 var BACKLIGHT_RETRY_MS = 250;
 var requestInProgress = false;
@@ -34,6 +35,10 @@ function isDisplaySetting(value) {
   return Number.isInteger(value) && value >= 0 && value <= DISPLAY_MAX_SETTING;
 }
 
+function isBacklightColor(value) {
+  return Number.isInteger(value) && value >= 0 && value <= BACKLIGHT_COLOR_MASK;
+}
+
 function finishBacklightRequest(request, reply) {
   if (pendingBacklightRequest !== request) {
     return;
@@ -47,7 +52,8 @@ function configMessage(event) {
   var message = event.data || {};
   var writing = message.type === 'setBacklight';
   if ((!writing && message.type !== 'getBacklight') ||
-      (writing && !isDisplaySetting(message.setting))) {
+      (writing && (!isDisplaySetting(message.setting) ||
+       (message.customColor !== undefined && !isBacklightColor(message.customColor))))) {
     event.respond({ok: false, error: 'invalid'});
     return;
   }
@@ -62,6 +68,9 @@ function configMessage(event) {
   var payload = {BACKLIGHT_REQUEST_ID: ++nextBacklightRequestId};
   if (writing) {
     payload.BACKLIGHT_SETTING = message.setting;
+    if (message.customColor !== undefined) {
+      payload.BACKLIGHT_CUSTOM_COLOR = message.customColor;
+    }
   }
   var request = {
     id: payload.BACKLIGHT_REQUEST_ID,
@@ -235,11 +244,14 @@ Pebble.addEventListener('ready', function() {
 Pebble.addEventListener('appmessage', function(event) {
   var payload = event.payload || {};
   if (pendingBacklightRequest && payload.BACKLIGHT_REQUEST_ID === pendingBacklightRequest.id) {
-    if (payload.BACKLIGHT_STATUS === 0 && isDisplaySetting(payload.BACKLIGHT_SETTING)) {
+    var customColor = payload.BACKLIGHT_CUSTOM_COLOR;
+    if (payload.BACKLIGHT_STATUS === 0 && isDisplaySetting(payload.BACKLIGHT_SETTING) &&
+        (customColor === undefined || isBacklightColor(customColor))) {
       finishBacklightRequest(pendingBacklightRequest, {
         ok: true,
         setting: payload.BACKLIGHT_SETTING,
-        darkModes: payload.DISPLAY_DARK_MODES & 3
+        darkModes: payload.DISPLAY_DARK_MODES & 3,
+        customColor: customColor === undefined ? payload.BACKLIGHT_SETTING & BACKLIGHT_COLOR_MASK : customColor
       });
     } else {
       finishBacklightRequest(pendingBacklightRequest, {

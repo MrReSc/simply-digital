@@ -19,10 +19,16 @@ def finish_distribution_bundle(ctx):
         'LICENSES/SunCalc-BSD-2-Clause.txt',
     ]
     files = {path: ctx.path.find_node(path).read('rb') for path in paths}
-    # Embed the image so the bundled settings page can load it offline.
-    preview = ctx.path.find_node('store-assets/emery_screenshot_24h.png').read('rb')
+    # Embed both previews so the bundled settings page works offline.
     config = ctx.path.find_node('config.html').read('rb')
-    files['config.html'] = config.replace(b'__WATCHFACE_PREVIEW_PNG__', base64.b64encode(preview))
+    previews = {
+        b'__WATCHFACE_PREVIEW_PNG__': 'store-assets/emery_screenshot_24h.png',
+        b'__WATCHFACE_BATTERY_PREVIEW_PNG__': 'resources/images/settings_preview_battery.png',
+    }
+    for placeholder, path in previews.items():
+        preview = ctx.path.find_node(path).read('rb')
+        config = config.replace(placeholder, base64.b64encode(preview))
+    files['config.html'] = config
     with zipfile.ZipFile(bundle) as archive:
         if all(path in archive.namelist() and archive.read(path) == data
                for path, data in files.items()):

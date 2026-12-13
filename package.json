@@ -52,7 +52,8 @@
       "BACKLIGHT_REQUEST_ID",
       "BACKLIGHT_SETTING",
       "BACKLIGHT_STATUS",
-      "DISPLAY_DARK_MODES"
+      "DISPLAY_DARK_MODES",
+      "BACKLIGHT_CUSTOM_COLOR"
     ],
     "resources": {
       "media": [
