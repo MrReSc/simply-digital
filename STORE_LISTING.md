@@ -17,6 +17,13 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.3.0
+
+Turn off the notification count to show the battery icon and percentage next
+to the date. The settings preview stays visible while you scroll and uses
+softer backlight colors. Your custom color is saved separately from presets.
+The watchface skips unnecessary redraws.
+
 ## Release notes for 1.2.0
 
 Adds light and dark themes, with automatic switching during Quiet Time or from
