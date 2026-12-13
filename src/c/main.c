@@ -129,7 +129,9 @@ static void prv_mark_dirty(void) {
 static void prv_update_notification_count(int32_t count) {
   if (s_notification_count != count) {
     s_notification_count = count;
-    prv_mark_dirty();
+    if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS)) {
+      prv_mark_dirty();
+    }
   }
 }
 
@@ -212,13 +214,16 @@ static void prv_update_clock_state(const struct tm *local_time) {
   prv_refresh_sun_buffers();
 }
 
-static void prv_update_battery_state(BatteryChargeState state) {
-  s_battery_percent = state.charge_percent > 100 ? 100 : state.charge_percent;
+static bool prv_update_battery_state(BatteryChargeState state) {
+  const uint8_t percent = state.charge_percent > 100 ? 100 : state.charge_percent;
+  const bool changed = s_battery_percent != percent;
+  s_battery_percent = percent;
+  return changed;
 }
 
-static void prv_update_health_state(void) {
-  snprintf(s_steps_buffer, sizeof(s_steps_buffer), "--");
-  snprintf(s_heart_buffer, sizeof(s_heart_buffer), "--");
+static bool prv_update_health_state(void) {
+  char steps_text[sizeof(s_steps_buffer)] = "--";
+  char heart_text[sizeof(s_heart_buffer)] = "--";
 #ifdef PBL_HEALTH
   const time_t now = time(NULL);
   const time_t today = time_start_of_today();
@@ -226,7 +231,7 @@ static void prv_update_health_state(void) {
       health_service_metric_accessible(HealthMetricStepCount, today, now);
   if ((steps_access & HealthServiceAccessibilityMaskAvailable) != 0) {
     const int32_t steps = health_service_sum_today(HealthMetricStepCount);
-    snprintf(s_steps_buffer, sizeof(s_steps_buffer), "%ld", (long)steps);
+    snprintf(steps_text, sizeof(steps_text), "%ld", (long)steps);
   }
 
   const HealthServiceAccessibilityMask heart_access =
@@ -235,9 +240,15 @@ static void prv_update_health_state(void) {
       health_service_peek_current_value(HealthMetricHeartRateBPM);
   if ((heart_access & HealthServiceAccessibilityMaskAvailable) != 0 &&
       heart_rate > 0) {
-    snprintf(s_heart_buffer, sizeof(s_heart_buffer), "%ld", (long)heart_rate);
+    snprintf(heart_text, sizeof(heart_text), "%ld", (long)heart_rate);
   }
 #endif
+  if (strcmp(s_steps_buffer, steps_text) == 0 && strcmp(s_heart_buffer, heart_text) == 0) {
+    return false;
+  }
+  memcpy(s_steps_buffer, steps_text, sizeof(s_steps_buffer));
+  memcpy(s_heart_buffer, heart_text, sizeof(s_heart_buffer));
+  return true;
 }
 
 typedef struct {
@@ -839,17 +850,17 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
 }
 
 static void prv_health_handler(HealthEventType event, void *context) {
-  if (event == HealthEventSignificantUpdate ||
-      event == HealthEventMovementUpdate ||
-      event == HealthEventHeartRateUpdate) {
-    prv_update_health_state();
+  if ((event == HealthEventSignificantUpdate ||
+       event == HealthEventMovementUpdate ||
+       event == HealthEventHeartRateUpdate) && prv_update_health_state()) {
     prv_mark_dirty();
   }
 }
 
 static void prv_battery_handler(BatteryChargeState state) {
-  prv_update_battery_state(state);
-  prv_mark_dirty();
+  if (prv_update_battery_state(state)) {
+    prv_mark_dirty();
+  }
 }
 
 static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
