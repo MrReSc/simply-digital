@@ -37,7 +37,7 @@ version and release notes where shown.
 
 ## 4. Capture deterministic Store screenshots
 
-Use these fixtures for both Store screenshots:
+Use these fixtures for the Store gallery:
 
 - battery: `73%`
 - steps: `12345`
@@ -59,14 +59,16 @@ after any clock adjustment. A single raw reading may not yet be exposed through
 frame immediately after a redraw; capture again and keep only a visually
 complete frame.
 
-Capture the 24-hour image after setting the emulator to 24-hour format as
-`store-assets/emery_screenshot_24h.png`. Then switch to 12-hour format, keep all
-fixtures unchanged, and capture `store-assets/emery_screenshot_12h.png`.
+Capture the four stills in `store-assets/appstore-24h/` in 24-hour format. Use
+the notification count in Light and the battery percentage in Dark. Capture
+both themes with the backlight off and with Amber (`#D33B08`). Use the QEMU
+display capture for the lit screens so the backlight is visible. Assemble the
+four stills in filename order into `emery_00_overview.gif` for the first slot.
 
-Open both images at original detail. Verify that the heart icon and `72` appear,
-all required rows are visible, the time format differs as intended, the visual
-change is present, and no content is clipped. Do not regenerate Store icons for
-a watchface-only visual change unless the release explicitly changes them.
+Open all images at original detail. Verify the `24H` marker, the heart icon
+and `72`, the notification and battery layouts, and the color and contrast of
+both themes. Check that no content is clipped. Keep the existing Store icons
+for watchface-only visual changes.
 
 ## 5. Commit, tag, and push
 
@@ -88,8 +90,8 @@ Never tag an unverified build. Never move or overwrite an existing release tag.
    release notes and approved visibility. Add `--is-published` only when live
    publication is authorized.
 3. Use `--no-gif-all-platforms` for this static Emery-only watchface. When
-   screenshot replacement is authorized, pass both tracked Emery screenshots
-   with `--screenshots` and add `--replace-screenshots`.
+   screenshot replacement is authorized, pass the tracked Emery gallery in
+   filename order with `--screenshots` and add `--replace-screenshots`.
 4. Confirm from the CLI response that the existing UUID was resolved, the PBW
    version matches, the upload succeeded, and the release is visible when live
    publication was requested.

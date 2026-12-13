@@ -85,11 +85,11 @@ dashes.
 
 ## Publication
 
-Use the PBW from `build/`, the 200 × 228 Emery screenshots in `store-assets/`,
-and the text in [STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and
-support links in the store entry. The build includes the complete licenses and
-notices in the PBW. Capture the Store screenshots in Light before the final
-build, which embeds the 24-hour image in the settings page.
+Use the PBW from `build/`, the 200 × 228 Emery gallery in
+[`store-assets/appstore-24h/`](store-assets/appstore-24h/), and the text in
+[STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and support links
+in the store entry. The build includes the complete licenses and notices in
+the PBW and embeds the light notification screenshot in the settings page.
 
 ## License
 

@@ -61,8 +61,7 @@ sun times and a monochrome rounded LCD layout.
 ## Upload assets
 
 - `build/simply-digital.pbw`
-- `store-assets/emery_screenshot_24h.png`
-- `store-assets/emery_screenshot_12h.png`
+- [24-hour Emery gallery](store-assets/appstore-24h/) in filename order, starting with the overview GIF
 
 ## Store URLs
 
