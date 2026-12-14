@@ -3,6 +3,10 @@
 A retro-digital watchface for Pebble Time 2 (Emery, 200 × 228) with
 a large seven-segment clock, compact status rows and a rounded LCD-style frame.
 
+![Simply Digital banner showing the Light theme on Pebble Time 2](store-assets/emery_banner.png)
+
+[Simply Digital on the Pebble Appstore](https://apps.repebble.com/20fb37887e0f4c429abf4fa0)
+
 This watchface was developed with the assistance of coding AI.
 
 - Automatic 12/24-hour time and localized weekday.
@@ -24,6 +28,15 @@ The three 32 px status rows use a shared two-column grid. The weekday labels
 the top-right date cell, with a calendar icon beside the numeric date. With
 the notification count enabled, the battery icon sits opposite the time-format
 indicator and turns red below 20% charge.
+
+## Watchface previews
+
+| Backlight | Light with notifications | Dark with battery percentage |
+| --- | --- | --- |
+| Off | ![Light theme with notification count and backlight off](store-assets/appstore-24h/emery_01_light_notifications.png) | ![Dark theme with battery percentage and backlight off](store-assets/appstore-24h/emery_02_dark_battery.png) |
+| Amber | ![Light theme with notification count and Amber backlight](store-assets/appstore-24h/emery_03_light_amber_notifications.png) | ![Dark theme with battery percentage and Amber backlight](store-assets/appstore-24h/emery_04_dark_amber_battery.png) |
+
+[View the animated overview](store-assets/appstore-24h/emery_00_overview.gif).
 
 ## Build and install
 
