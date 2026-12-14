@@ -62,8 +62,9 @@ activation follow your watch settings.
 With Pebble app 2.0.0 or later on Android, grant Simply Digital optional
 notification access to see the number of active notifications. Pebble excludes
 group summaries and ongoing entries such as media controls. An empty
-notification list shows `0`. When notification data is unavailable, the field
-is hidden. Only the count is sent to the watch. See [PRIVACY.md](PRIVACY.md).
+notification list shows `0`. With the count enabled, the watch shows `MSG --`
+while waiting for a count from the phone or when notification data is unavailable.
+Only the count is sent to the watch. See [PRIVACY.md](PRIVACY.md).
 
 ## Sun times and privacy
 

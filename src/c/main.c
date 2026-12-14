@@ -59,6 +59,7 @@
 #define PERSIST_KEY_SUNSET_MINUTES 3
 #define PERSIST_KEY_SUN_FORECAST 5
 #define PERSIST_KEY_DISPLAY 6
+#define PERSIST_KEY_LEGACY_NOTIFICATION_CACHE 7
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
 #define SUN_FORECAST_DAYS 7
@@ -463,13 +464,12 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
 }
 
 static void prv_draw_header_notifications(GContext *ctx, GRect cell, int date_x) {
-  if (s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE) {
-    return;
+  char count[5] = "--";
+  if (s_notification_count != NOTIFICATION_COUNT_UNAVAILABLE) {
+    const uint8_t notification_count = (uint8_t)s_notification_count;
+    snprintf(count, sizeof(count), "%u%s", (unsigned int)notification_count,
+             notification_count == NOTIFICATION_COUNT_LIMIT ? "+" : "");
   }
-  const uint8_t notification_count = (uint8_t)s_notification_count;
-  char count[5];
-  snprintf(count, sizeof(count), "%u%s", (unsigned int)notification_count,
-           notification_count == NOTIFICATION_COUNT_LIMIT ? "+" : "");
   cell.size.w = date_x - cell.origin.x - CELL_GAP;
   prv_draw_info_cell(ctx, cell, InfoIconNotification, "MSG", count);
 }
@@ -1030,6 +1030,10 @@ static void prv_init(void) {
   setlocale(LC_ALL, "");
   prv_load_persisted_sun();
   prv_load_display_settings();
+  // Upgrades from the cached-count build can still have a saved notification count.
+  if (persist_exists(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE)) {
+    persist_delete(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE);
+  }
   time_t now = time(NULL);
   struct tm *local_time = localtime(&now);
   if (local_time) {
