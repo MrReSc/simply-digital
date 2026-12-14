@@ -1044,11 +1044,14 @@ static void prv_init(void) {
     .load = prv_window_load,
     .unload = prv_window_unload
   });
-  // Give system windows their normal color throughout the transition.
   app_focus_service_subscribe_handlers((AppFocusHandlers) {
     .will_focus = prv_will_focus_handler,
     .did_focus = prv_did_focus_handler
   });
+  // The launcher starts the watchface before the opening animation finishes.
+  // Set the tint now so the first frame can use it.
+  s_has_focus = true;
+  prv_apply_backlight();
   window_stack_push(s_main_window, true);
   // Timeline Peek can cover the face without taking its app focus.
   unobstructed_area_service_subscribe((UnobstructedAreaHandlers) {
