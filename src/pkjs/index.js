@@ -12,14 +12,18 @@ var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
 var NOTIFICATION_COUNT_LIMIT = 200;
 var NOTIFICATION_COUNT_UNAVAILABLE = -1;
 var NOTIFICATION_RETRY_MS = 2000;
+var NOTIFICATION_MAX_RETRY_MS = 30000;
+var NOTIFICATION_ACK_TIMEOUT_MS = 5000;
 var DISPLAY_MAX_SETTING = 0x1FFFFFFF;
 var BACKLIGHT_COLOR_MASK = 0xFFFFFF;
 var BACKLIGHT_TIMEOUT_MS = 6000;
 var BACKLIGHT_RETRY_MS = 250;
 var requestInProgress = false;
-var latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
+var notificationSource = null;
+var latestNotificationCount = null;
 var deliveredNotificationCount = null;
-var notificationSendPending = false;
+var notificationDelivery = null;
+var notificationRetryDelay = NOTIFICATION_RETRY_MS;
 var nextBacklightRequestId;
 var pendingBacklightRequest = null;
 
@@ -102,25 +106,46 @@ function configMessage(event) {
 }
 
 function sendNotificationCount() {
-  if (notificationSendPending || latestNotificationCount === deliveredNotificationCount) {
+  if (notificationDelivery || latestNotificationCount === deliveredNotificationCount) {
     return;
   }
   var count = latestNotificationCount;
-  notificationSendPending = true;
+  var delivery = {};
+  notificationDelivery = delivery;
 
-  function retry() {
-    // The watch may have received the value even if its acknowledgement was lost.
-    deliveredNotificationCount = null;
-    setTimeout(function() {
-      notificationSendPending = false;
-      sendNotificationCount();
-    }, NOTIFICATION_RETRY_MS);
+  function finish() {
+    // A callback from before a timeout or reconnect can arrive during a newer send.
+    if (notificationDelivery !== delivery) {
+      return false;
+    }
+    clearTimeout(delivery.timer);
+    notificationDelivery = null;
+    return true;
   }
 
+  function retry() {
+    if (!finish()) {
+      return;
+    }
+    // The watch may have received the value even if its acknowledgement was lost.
+    deliveredNotificationCount = null;
+    notificationDelivery = {
+      timer: setTimeout(function() {
+        notificationDelivery = null;
+        sendNotificationCount();
+      }, notificationRetryDelay)
+    };
+    notificationRetryDelay = Math.min(notificationRetryDelay * 2, NOTIFICATION_MAX_RETRY_MS);
+  }
+
+  delivery.timer = setTimeout(retry, NOTIFICATION_ACK_TIMEOUT_MS);
   try {
     Pebble.sendAppMessage({'NOTIFICATION_COUNT': count}, function() {
+      if (!finish()) {
+        return;
+      }
       deliveredNotificationCount = count;
-      notificationSendPending = false;
+      notificationRetryDelay = NOTIFICATION_RETRY_MS;
       sendNotificationCount();
     }, retry);
   } catch (error) {
@@ -128,24 +153,51 @@ function sendNotificationCount() {
   }
 }
 
-function subscribeToNotifications() {
+function setNotificationsEnabled(enabled) {
+  if (notificationDelivery) {
+    clearTimeout(notificationDelivery.timer);
+    notificationDelivery = null;
+  }
+  deliveredNotificationCount = null;
+  notificationRetryDelay = NOTIFICATION_RETRY_MS;
+
+  if (!enabled) {
+    var previousSource = notificationSource;
+    notificationSource = null;
+    latestNotificationCount = null;
+    if (previousSource && previousSource.subscription) {
+      previousSource.subscription.unsubscribe();
+    }
+    return;
+  }
   if (typeof Pebble.subscribeToSource !== 'function') {
     return;
   }
+  if (notificationSource && notificationSource.subscription) {
+    sendNotificationCount();
+    return;
+  }
+  var source = {};
+  notificationSource = source;
 
   function markCountUnavailable() {
-    latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
-    sendNotificationCount();
+    if (notificationSource === source) {
+      latestNotificationCount = NOTIFICATION_COUNT_UNAVAILABLE;
+      sendNotificationCount();
+    }
   }
 
   try {
-    Pebble.subscribeToSource({
+    source.subscription = Pebble.subscribeToSource({
       category: 'notifications',
       item: 'notification',
       plugin: NOTIFICATIONS_PLUGIN_UUID,
       properties: [],
       limit: NOTIFICATION_COUNT_LIMIT,
       onData: function(update) {
+        if (notificationSource !== source) {
+          return;
+        }
         // Pebble can fall back to another provider if its built-in source is absent.
         if (!update || update.pluginUuid !== NOTIFICATIONS_PLUGIN_UUID ||
             !Array.isArray(update.instances)) {
@@ -238,7 +290,6 @@ function requestSunTimes() {
 
 Pebble.addEventListener('ready', function() {
   sendToWatch({'JS_READY': 1});
-  subscribeToNotifications();
 });
 
 Pebble.addEventListener('appmessage', function(event) {
@@ -262,6 +313,9 @@ Pebble.addEventListener('appmessage', function(event) {
   }
   if (payload.REQUEST_SUN) {
     requestSunTimes();
+  }
+  if (payload.NOTIFICATION_ENABLED === 0 || payload.NOTIFICATION_ENABLED === 1) {
+    setNotificationsEnabled(payload.NOTIFICATION_ENABLED === 1);
   }
 });
 

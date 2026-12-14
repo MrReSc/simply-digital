@@ -53,7 +53,8 @@
       "BACKLIGHT_SETTING",
       "BACKLIGHT_STATUS",
       "DISPLAY_DARK_MODES",
-      "BACKLIGHT_CUSTOM_COLOR"
+      "BACKLIGHT_CUSTOM_COLOR",
+      "NOTIFICATION_ENABLED"
     ],
     "resources": {
       "media": [

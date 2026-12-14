@@ -115,6 +115,7 @@ static time_t s_last_sun_request_time;
 static time_t s_sun_retry_delay;
 static uint8_t s_battery_percent;
 static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
+static bool s_notification_setting_pending = true;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
 static DisplaySettings s_display_settings = {
@@ -227,34 +228,40 @@ static bool prv_update_battery_state(BatteryChargeState state) {
   return changed;
 }
 
-static bool prv_update_health_state(void) {
+static bool prv_update_health_state(bool update_steps, bool update_heart) {
   char steps_text[sizeof(s_steps_buffer)] = "--";
   char heart_text[sizeof(s_heart_buffer)] = "--";
 #ifdef PBL_HEALTH
   const time_t now = time(NULL);
-  const time_t today = time_start_of_today();
-  const HealthServiceAccessibilityMask steps_access =
-      health_service_metric_accessible(HealthMetricStepCount, today, now);
-  if ((steps_access & HealthServiceAccessibilityMaskAvailable) != 0) {
-    const int32_t steps = health_service_sum_today(HealthMetricStepCount);
-    snprintf(steps_text, sizeof(steps_text), "%ld", (long)steps);
+  if (update_steps) {
+    const HealthServiceAccessibilityMask steps_access =
+        health_service_metric_accessible(HealthMetricStepCount, time_start_of_today(), now);
+    if ((steps_access & HealthServiceAccessibilityMaskAvailable) != 0) {
+      const int32_t steps = health_service_sum_today(HealthMetricStepCount);
+      snprintf(steps_text, sizeof(steps_text), "%ld", (long)steps);
+    }
   }
 
-  const HealthServiceAccessibilityMask heart_access =
-      health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
-  const int32_t heart_rate =
-      health_service_peek_current_value(HealthMetricHeartRateBPM);
-  if ((heart_access & HealthServiceAccessibilityMaskAvailable) != 0 &&
-      heart_rate > 0) {
-    snprintf(heart_text, sizeof(heart_text), "%ld", (long)heart_rate);
+  if (update_heart) {
+    const HealthServiceAccessibilityMask heart_access =
+        health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
+    if ((heart_access & HealthServiceAccessibilityMaskAvailable) != 0) {
+      const int32_t heart_rate = health_service_peek_current_value(HealthMetricHeartRateBPM);
+      if (heart_rate > 0) {
+        snprintf(heart_text, sizeof(heart_text), "%ld", (long)heart_rate);
+      }
+    }
   }
 #endif
-  if (strcmp(s_steps_buffer, steps_text) == 0 && strcmp(s_heart_buffer, heart_text) == 0) {
-    return false;
+  const bool steps_changed = update_steps && strcmp(s_steps_buffer, steps_text) != 0;
+  const bool heart_changed = update_heart && strcmp(s_heart_buffer, heart_text) != 0;
+  if (steps_changed) {
+    memcpy(s_steps_buffer, steps_text, sizeof(s_steps_buffer));
   }
-  memcpy(s_steps_buffer, steps_text, sizeof(s_steps_buffer));
-  memcpy(s_heart_buffer, heart_text, sizeof(s_heart_buffer));
-  return true;
+  if (heart_changed) {
+    memcpy(s_heart_buffer, heart_text, sizeof(s_heart_buffer));
+  }
+  return steps_changed || heart_changed;
 }
 
 typedef struct {
@@ -704,23 +711,30 @@ static void prv_apply_backlight(void) {
   }
 }
 
-static void prv_send_backlight_reply(void) {
-  if (s_outbox_busy || s_backlight_reply_id == 0) {
+static void prv_send_display_state(void) {
+  if (s_outbox_busy || (s_backlight_reply_id == 0 && !s_notification_setting_pending)) {
     return;
   }
   DictionaryIterator *iterator;
   if (app_message_outbox_begin(&iterator) != APP_MSG_OK) {
     return;
   }
-  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
-  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings.options);
-  dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, s_display_settings.custom_color);
-  dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
-  const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
-      (prv_is_sun_down() ? DARK_WHILE_SUN_DOWN : 0);
-  dict_write_uint8(iterator, MESSAGE_KEY_DISPLAY_DARK_MODES, dark_modes);
+  if (s_backlight_reply_id != 0) {
+    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
+    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings.options);
+    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, s_display_settings.custom_color);
+    dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
+    const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
+        (prv_is_sun_down() ? DARK_WHILE_SUN_DOWN : 0);
+    dict_write_uint8(iterator, MESSAGE_KEY_DISPLAY_DARK_MODES, dark_modes);
+  }
+  if (s_notification_setting_pending) {
+    dict_write_uint8(iterator, MESSAGE_KEY_NOTIFICATION_ENABLED,
+                     !(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS));
+  }
   if (app_message_outbox_send() == APP_MSG_OK) {
     s_outbox_busy = true;
+    s_notification_setting_pending = false;
   }
   s_backlight_reply_id = 0;
 }
@@ -761,6 +775,8 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
     prv_apply_theme();
   }
   if (changes & DISPLAY_HIDE_NOTIFICATIONS) {
+    s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
+    s_notification_setting_pending = true;
     prv_mark_dirty();
   }
   if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
@@ -777,7 +793,7 @@ static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tup
   const Tuple *custom_color = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR);
   s_backlight_reply_status = options ? prv_set_display_settings(options, custom_color) : BacklightStatusOk;
   s_backlight_reply_id = request->value->uint32;
-  prv_send_backlight_reply();
+  prv_send_display_state();
 }
 
 static void prv_request_sun_times(bool retry_now) {
@@ -816,9 +832,15 @@ static void prv_request_sun_times(bool retry_now) {
   }
 }
 
+static void prv_sync_with_phone(void) {
+  prv_request_sun_times(true);
+  s_notification_setting_pending = true;
+  prv_send_display_state();
+}
+
 static void prv_connection_handler(bool connected) {
   if (connected) {
-    prv_request_sun_times(true);
+    prv_sync_with_phone();
   } else {
     s_backlight_reply_id = 0;
     prv_update_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
@@ -828,15 +850,19 @@ static void prv_connection_handler(bool connected) {
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_update_clock_state(tick_time);
   prv_apply_theme();
-  prv_update_health_state();
+  prv_update_health_state(true, true);
   prv_mark_dirty();
   prv_request_sun_times(false);
+  if (s_notification_setting_pending && connection_service_peek_pebble_app_connection()) {
+    prv_send_display_state();
+  }
 }
 
 static void prv_health_handler(HealthEventType event, void *context) {
-  if ((event == HealthEventSignificantUpdate ||
-       event == HealthEventMovementUpdate ||
-       event == HealthEventHeartRateUpdate) && prv_update_health_state()) {
+  const bool all = event == HealthEventSignificantUpdate;
+  const bool update_steps = all || event == HealthEventMovementUpdate;
+  const bool update_heart = all || event == HealthEventHeartRateUpdate;
+  if ((update_steps || update_heart) && prv_update_health_state(update_steps, update_heart)) {
     prv_mark_dirty();
   }
 }
@@ -853,10 +879,11 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     prv_handle_backlight_request(iterator, backlight_request);
   }
   if (dict_find(iterator, MESSAGE_KEY_JS_READY)) {
-    prv_request_sun_times(true);
+    prv_sync_with_phone();
   }
   const Tuple *count = dict_find(iterator, MESSAGE_KEY_NOTIFICATION_COUNT);
-  if (count && count->length == sizeof(int32_t) &&
+  if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) &&
+      count && count->length == sizeof(int32_t) &&
       (count->type == TUPLE_INT || count->type == TUPLE_UINT)) {
     const int32_t value = count->value->int32;
     if ((value >= 0 && value <= NOTIFICATION_COUNT_LIMIT) ||
@@ -921,14 +948,21 @@ static void prv_inbox_dropped(AppMessageResult reason, void *context) {
 
 static void prv_outbox_sent(DictionaryIterator *iterator, void *context) {
   s_outbox_busy = false;
-  prv_send_backlight_reply();
+  prv_send_display_state();
 }
 
 static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason,
                               void *context) {
   s_outbox_busy = false;
   APP_LOG(APP_LOG_LEVEL_WARNING, "Outbox failed: %d", (int)reason);
-  prv_send_backlight_reply();
+  const bool settings_waiting = s_backlight_reply_id != 0 || s_notification_setting_pending;
+  if (iterator && dict_find(iterator, MESSAGE_KEY_NOTIFICATION_ENABLED)) {
+    s_notification_setting_pending = true;
+  }
+  // The minute tick retries a failed setting without a continuous send loop.
+  if (settings_waiting) {
+    prv_send_display_state();
+  }
 }
 
 static void prv_load_persisted_sun(void) {
@@ -1039,7 +1073,7 @@ static void prv_init(void) {
   if (local_time) {
     prv_update_clock_state(local_time);
   }
-  prv_update_health_state();
+  prv_update_health_state(true, true);
   prv_update_battery_state(battery_state_service_peek());
 
   s_main_window = window_create();
