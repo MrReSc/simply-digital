@@ -95,6 +95,9 @@ links. Manage the [Emery banner](store-assets/emery_banner.png) in the Pebble
 Developer Dashboard. The PBW includes the complete licenses and notices and
 embeds both layout previews for offline use.
 
+See the [release guide](.agents/skills/pebble-release/references/release-process.md)
+for the build, capture, tagging and Appstore verification workflow.
+
 ## License
 
 Original work: Copyright 2026 MrReSc, [Apache-2.0](LICENSE). Digital Numbers:

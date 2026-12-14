@@ -23,6 +23,10 @@ version and release notes where shown.
    submodule.
 4. Review the diff and validate JSON before building.
 
+While the release version is being confirmed, prepare the media and other work
+that does not depend on it. Use the confirmed version for the release commit
+and tag.
+
 ## 3. Build and verify in Emery
 
 1. Run `pebble build` and verify that `build/simply-digital.pbw` exists and
@@ -34,6 +38,27 @@ version and release notes where shown.
    `0`, `73`, and `100` percent. Check cropping, positioning, colors, contrast,
    status-row visibility, and logs after every material visual change.
 4. Stop the background log process when verification is complete.
+
+### Build commands and emulator setup
+
+Run the JavaScript tests and build from the repository root.
+
+```bash
+node --test tests/*.js &&
+  pebble build &&
+  unzip -p build/simply-digital.pbw appinfo.json
+```
+
+Also check the target platform in the bundle metadata. Start the emulator from
+a directory under `build/` and pass the PBW path explicitly to keep emulator
+state separate from the tracked `pb-emulator.json`. On a headless host, set
+`SDL_VIDEODRIVER=dummy` and `SDL_AUDIODRIVER=dummy`. Use
+`PYTHONUNBUFFERED=1 pebble logs --emulator emery` to flush messages to the
+captured log.
+
+For the clock area battery indicator, also check the colour change between
+`19` and `20` percent. When testing 12-hour or 24-hour format, set the emulated
+time after changing the format so the display updates.
 
 ## 4. Capture deterministic Store screenshots
 
@@ -70,6 +95,53 @@ and `72`, the notification and battery layouts, and the color and contrast of
 both themes. Check that no content is clipped. Keep the existing Store icons
 for watchface-only visual changes.
 
+### Capture commands and gallery settings
+
+For the notification fixture, send `10006=2`. Send each display setting with
+a distinct request ID in key `10007` and the display value in key `10008`.
+Set key `10011` to `0xFFB000` to keep the custom colour separate from
+the Amber preset. The CLI takes decimal values for `--int`, so pass
+hexadecimal values through Bash arithmetic expansion.
+
+Save each Emery still at its native size of `200 × 228` pixels.
+
+| File | Layout | Backlight | Display setting for key `10008` |
+| --- | --- | --- | --- |
+| `emery_01_light_notifications.png` | Light, notifications | Off | `0x00FFB000` |
+| `emery_02_dark_battery.png` | Dark, battery | Off | `0x0AFFB000` |
+| `emery_03_light_amber_notifications.png` | Light, notifications | Amber | `0x11D33B08` |
+| `emery_04_dark_amber_battery.png` | Dark, battery | Amber | `0x1BD33B08` |
+
+Use `pebble screenshot --no-open --emulator emery` for the unlit images.
+For Amber, activate the backlight while the watchface is visible. Connect to
+the QEMU monitor port recorded in the emulator state file and send
+`screendump "/absolute/path/capture.ppm"`. Convert the result to PNG and
+check that Amber is visible.
+
+Use a two-second delay per frame and loop the GIF. Run the command from the
+repository root after checking the four PNGs.
+
+```bash
+gallery=store-assets/appstore-24h
+magick -delay 200 -loop 0 "$gallery"/emery_0[1-4]*.png \
+  "$gallery/emery_00_overview.gif"
+```
+
+### Settings previews and banner
+
+Use the unlit Light notification capture for
+`resources/images/settings_preview_notifications.png`. Capture Light again
+with the battery percentage enabled, using `0x08FFB000` for key `10008`, and
+save it as `resources/images/settings_preview_battery.png`. Build again so
+`wscript` embeds both files in the bundle's `config.html`. Check that the two
+embedded PNGs match the project files.
+
+If the banner shows the changed layout, refresh `store-assets/emery_banner.png`
+with the new watchface capture. The banner is `720 × 320` and represents the
+display at a larger scale. Use a resampling filter that smooths uneven edges,
+such as ImageMagick's Triangle filter. Check the result at its actual Store
+size before uploading.
+
 ## 5. Commit, tag, and push
 
 1. Review the final diff, confirm that only intended tracked files changed, and
@@ -81,6 +153,28 @@ for watchface-only visual changes.
    remote refs before publishing.
 
 Never tag an unverified build. Never move or overwrite an existing release tag.
+
+### When the maintainer handles the push
+
+Give the maintainer the branch and exact tag commands once the local release
+is ready. Run these from the repository root.
+
+```bash
+release_version=$(node -p 'require("./package.json").version')
+git push origin main && git push origin "refs/tags/$release_version"
+```
+
+Check the remote refs before publishing.
+
+```bash
+git ls-remote origin refs/heads/main "refs/tags/$release_version" \
+  "refs/tags/$release_version^{}"
+```
+
+The branch and the peeled tag, marked by `^{}`, should match the release
+commit. The tag object should match the local annotated tag. If there is a
+gap between the build and the upload, record and recheck the verified PBW's
+checksum.
 
 ## 6. Publish to the Pebble Appstore
 
@@ -100,6 +194,23 @@ Screenshot replacement is irreversible through the CLI. Do not add that flag
 by default and do not retry an ambiguous failed request until the Store state
 has been checked.
 
+### Upload commands and banner
+
+For an authorized live release with an authorized gallery replacement, set
+`release_notes` to the matching text in `STORE_LISTING.md` and use
+
+```bash
+pebble publish --non-interactive --pbw build/simply-digital.pbw \
+  --no-gif-all-platforms --is-published --release-notes "$release_notes" \
+  --replace-screenshots --screenshots store-assets/appstore-24h/emery_0[0-4]*
+```
+
+Check that the CLI reports all five gallery files as uploaded. To replace the
+banner, edit the existing Simply Digital listing in the
+[Pebble Developer Dashboard](https://developer.repebble.com/dashboard) and
+upload the new banner under Emery. Save with the gallery and existing
+listing details intact.
+
 ## 7. Completion checks
 
 Verify the local worktree is clean, the remote branch and annotated tag resolve
@@ -108,3 +219,14 @@ PBW path, commit, tag, push result, Store result, and verified screenshots. If
 publication fails after Git push, preserve the immutable Git release and report
 the Store failure precisely; retry only when it is clear that no release was
 created or a safe idempotent retry is supported.
+
+### Checking the published media
+
+Check the release visibility in the Dashboard. Compare the five uploaded
+gallery files and the banner with the local assets. Compare the rendered
+pixels and GIF timing, since the Store can re-encode images. If the public
+listing still shows an older gallery, check the media URLs from the Dashboard
+directly while the public cache expires.
+
+If the release exists but the media upload failed, correct the affected
+listing assets on the existing release.
