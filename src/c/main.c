@@ -12,13 +12,18 @@
 #define STATUS_HEIGHT 32
 #define HEADER_SEPARATOR_Y (OUTER_MARGIN + STATUS_HEIGHT + 1)
 #define INFO_HEIGHT STATUS_HEIGHT
-#define CELL_GAP 10
+#define CELL_GAP 12
 #define ICON_SIZE 12
-#define INFO_VALUE_X_OFFSET 22
-#define DATE_VALUE_GAP 11
+#define DATE_VALUE_X_OFFSET (ICON_SIZE + 5)
 #define PIXEL_GLYPH_WIDTH 5
 #define PIXEL_GLYPH_HEIGHT 7
 #define PIXEL_GLYPH_PITCH 6
+#define PIXEL_TEXT_WIDTH(n) ((n) * PIXEL_GLYPH_PITCH - 1)
+#define INFO_VALUE_X_OFFSET (PIXEL_TEXT_WIDTH(4) + 2)
+// The full date needs more width, so leave two clear rows below every label.
+#define LABEL_Y 4
+#define VALUE_Y 3
+#define ICON_Y 16
 #define FRAME_RADIUS 8
 #define TIME_DIGIT_WIDTH 40
 #define TIME_DIGIT_GAP 3
@@ -27,9 +32,9 @@
 #define COLON_SIZE 6
 #define COLON_DOT_OFFSET 20
 #define TIME_INDICATOR_PADDING 2
-#define TIME_INDICATOR_Y (HEADER_SEPARATOR_Y + 5)
+#define TIME_INDICATOR_Y (HEADER_SEPARATOR_Y + 6)
 #define TIME_INDICATOR_HEIGHT (PIXEL_GLYPH_HEIGHT + 2 * TIME_INDICATOR_PADDING)
-#define BATTERY_BODY_WIDTH 17
+#define BATTERY_BODY_WIDTH (PIXEL_TEXT_WIDTH(3) + 2 * TIME_INDICATOR_PADDING - BATTERY_TERMINAL_WIDTH)
 #define BATTERY_TERMINAL_WIDTH 2
 #define LOW_BATTERY_PERCENT 20
 #define NOTIFICATION_COUNT_LIMIT 200
@@ -306,12 +311,7 @@ static const uint8_t *prv_pixel_glyph_rows(char character) {
 
 static int prv_pixel_text_width(const char *text) {
   const size_t length = strlen(text);
-  return length == 0 ? 0 : (int)length * PIXEL_GLYPH_PITCH - 1;
-}
-
-static int prv_bold_pixel_text_width(const char *text) {
-  const size_t length = strlen(text);
-  return length == 0 ? 0 : (int)length * (PIXEL_GLYPH_PITCH + 1) - 1;
+  return length == 0 ? 0 : PIXEL_TEXT_WIDTH((int)length);
 }
 
 static void prv_draw_pixel_text(GContext *ctx, const char *text, GPoint origin,
@@ -328,28 +328,6 @@ static void prv_draw_pixel_text(GContext *ctx, const char *text, GPoint origin,
           graphics_fill_rect(ctx,
               GRect(origin.x + (int)index * PIXEL_GLYPH_PITCH + column,
                     origin.y + row, 1, 1), 0, GCornerNone);
-        }
-      }
-    }
-  }
-}
-
-static void prv_draw_bold_pixel_text(GContext *ctx, const char *text,
-                                     GPoint origin, GColor color) {
-  graphics_context_set_fill_color(ctx, color);
-  for (size_t index = 0; text[index] != '\0'; ++index) {
-    const uint8_t *rows = prv_pixel_glyph_rows(text[index]);
-    if (!rows) {
-      continue;
-    }
-    for (int row = 0; row < PIXEL_GLYPH_HEIGHT; ++row) {
-      for (int column = 0; column < PIXEL_GLYPH_WIDTH; ++column) {
-        if ((rows[row] & (1 << (PIXEL_GLYPH_WIDTH - 1 - column))) != 0) {
-          graphics_fill_rect(
-              ctx,
-              GRect(origin.x + (int)index * (PIXEL_GLYPH_PITCH + 1) + column,
-                    origin.y + row, 2, 1),
-              0, GCornerNone);
         }
       }
     }
@@ -470,17 +448,17 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
   if (large_text_size.w > value_width) {
     font = s_info_font;
   }
-  prv_draw_pixel_text(ctx, label, GPoint(cell.origin.x, cell.origin.y + 5),
+  prv_draw_pixel_text(ctx, label, GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
                       s_foreground_color);
   // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
   // the visible baseline of the adjacent status value.
-  const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + 15);
+  const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + ICON_Y);
   prv_draw_info_icon(ctx, icon, icon_origin);
   graphics_context_set_text_color(ctx, s_foreground_color);
   graphics_draw_text(ctx, value, font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
-                           cell.origin.y + 2, value_width,
-                           cell.size.h - 2),
+                           cell.origin.y + VALUE_Y, value_width,
+                           cell.size.h - VALUE_Y),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
@@ -502,42 +480,46 @@ static void prv_draw_header_battery(GContext *ctx, GRect cell) {
   const GSize text_size = graphics_text_layout_get_content_size(
       percent, s_header_font, GRect(0, 0, 70, cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
-  prv_draw_pixel_text(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + 5),
+  prv_draw_pixel_text(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
                       s_foreground_color);
-  prv_draw_battery_icon(ctx, GRect(cell.origin.x, cell.origin.y + 16, 16, 10),
+  prv_draw_battery_icon(ctx, GRect(cell.origin.x, cell.origin.y + ICON_Y + 1, 16, 10),
                        s_foreground_color);
   graphics_context_set_text_color(ctx, s_foreground_color);
   graphics_draw_text(ctx, percent, s_header_font,
-                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + 2,
+                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + VALUE_Y,
                            text_size.w + 2, text_size.h + 2),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
+static void prv_draw_calendar_icon(GContext *ctx, GPoint origin) {
+  graphics_context_set_fill_color(ctx, s_foreground_color);
+  graphics_fill_rect(ctx, GRect(origin.x, origin.y + 2, ICON_SIZE, 9), 0, GCornerNone);
+  for (int x = 2; x <= 8; x += 6) {
+    graphics_fill_rect(ctx, GRect(origin.x + x, origin.y, 2, 2), 0, GCornerNone);
+  }
+  // A single divider stays legible at the same size as the envelope.
+  graphics_context_set_fill_color(ctx, s_background_color);
+  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 4, ICON_SIZE - 2, 1),
+                     0, GCornerNone);
 }
 
 static void prv_draw_header(GContext *ctx, int width) {
   const GRect header_cell = GRect(CONTENT_MARGIN, OUTER_MARGIN + 1,
                                   width - 2 * CONTENT_MARGIN, STATUS_HEIGHT);
-  const int weekday_width = prv_bold_pixel_text_width(s_weekday_buffer);
-  const GSize date_size = graphics_text_layout_get_content_size(
-      s_date_buffer, s_header_font, GRect(0, 0, 90, header_cell.size.h),
-      GTextOverflowModeFill, GTextAlignmentLeft);
-  const int date_group_width = weekday_width + DATE_VALUE_GAP + date_size.w;
-  const int date_x = header_cell.origin.x + header_cell.size.w - date_group_width;
+  const int date_x = width / 2 + CELL_GAP / 2;
   if (s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) {
     prv_draw_header_battery(ctx, header_cell);
   } else {
     prv_draw_header_notifications(ctx, header_cell, date_x);
   }
+  prv_draw_pixel_text(ctx, s_weekday_buffer,
+                      GPoint(date_x, header_cell.origin.y + LABEL_Y), s_foreground_color);
+  prv_draw_calendar_icon(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y));
   graphics_context_set_text_color(ctx, s_foreground_color);
-  prv_draw_pixel_text(ctx, "DATE", GPoint(date_x, header_cell.origin.y + 5),
-                      s_foreground_color);
-  // The seven raster rows end at y+25, matching the date digits' ink bottom.
-  prv_draw_bold_pixel_text(ctx, s_weekday_buffer,
-                           GPoint(date_x, header_cell.origin.y + 19),
-                           s_foreground_color);
+  const int value_x = date_x + DATE_VALUE_X_OFFSET;
   graphics_draw_text(ctx, s_date_buffer, s_header_font,
-                     GRect(date_x + weekday_width + DATE_VALUE_GAP,
-                           header_cell.origin.y + 2,
-                           date_size.w + 2, date_size.h + 2),
+                     GRect(value_x, header_cell.origin.y + VALUE_Y,
+                           width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
@@ -643,6 +625,8 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                                 height - 2 * OUTER_MARGIN), FRAME_RADIUS);
   graphics_draw_line(ctx, GPoint(OUTER_MARGIN, HEADER_SEPARATOR_Y),
                      GPoint(width - OUTER_MARGIN - 1, HEADER_SEPARATOR_Y));
+  graphics_draw_line(ctx, GPoint(width / 2, OUTER_MARGIN),
+                     GPoint(width / 2, HEADER_SEPARATOR_Y));
   // Each shared boundary is drawn once, using the outer frame's coordinates.
   graphics_draw_line(ctx, GPoint(OUTER_MARGIN, first_info_y - 1),
                      GPoint(width - OUTER_MARGIN - 1, first_info_y - 1));

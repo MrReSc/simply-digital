@@ -17,9 +17,9 @@ This watchface was developed with the assistance of coding AI.
 The clock updates once per minute. Its 80 px
 Digital Numbers digits use compact spacing. The visible time is centred between
 the frame edges and between the indicators and the divider below. Status values
-use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit. Crisp
-5 × 7 pixel labels, a bold pixel weekday, and a reversed `24H`/`AM`/`PM`
-indicator give the interface its 1980s instrument-LCD style.
+use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit.
+The 5 × 7 pixel labels and weekday, together with the reversed
+`24H`/`AM`/`PM` indicator, give the interface its 1980s instrument-LCD style.
 The three status rows are each 32 px high and use aligned labels, icons and
 values. With the notification count enabled, the battery icon sits opposite
 the time-format indicator and turns red below 20% charge.
@@ -89,7 +89,7 @@ Use the PBW from `build/`, the 200 × 228 Emery gallery in
 [`store-assets/appstore-24h/`](store-assets/appstore-24h/), and the text in
 [STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and support links
 in the store entry. The build includes the complete licenses and notices in
-the PBW and embeds the light notification screenshot in the settings page.
+the PBW and embeds both layout previews in the settings page for offline use.
 
 ## License
 

@@ -22,7 +22,7 @@ def finish_distribution_bundle(ctx):
     # Embed both previews so the bundled settings page works offline.
     config = ctx.path.find_node('config.html').read('rb')
     previews = {
-        b'__WATCHFACE_PREVIEW_PNG__': 'store-assets/appstore-24h/emery_01_light_notifications.png',
+        b'__WATCHFACE_PREVIEW_PNG__': 'resources/images/settings_preview_notifications.png',
         b'__WATCHFACE_BATTERY_PREVIEW_PNG__': 'resources/images/settings_preview_battery.png',
     }
     for placeholder, path in previews.items():
