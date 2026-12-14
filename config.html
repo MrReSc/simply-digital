@@ -10,6 +10,7 @@
     :root {
       color-scheme: light dark;
       --paper: #f5f3ed;
+      --preview-paper: #eeece4;
       --card: #fff;
       --ink: #242521;
       --muted: #575951;
@@ -21,6 +22,7 @@
     @media (prefers-color-scheme: dark) {
       :root {
         --paper: #1d1f1b;
+        --preview-paper: #353930;
         --card: #272a24;
         --ink: #f1f0e8;
         --muted: #c2c5ba;
@@ -44,9 +46,22 @@
     main {
       overflow-y: auto;
       overscroll-behavior-y: contain;
-      padding: 0 max(1rem, calc((100% - 28rem) / 2)) 1rem;
+      padding: 1rem max(1rem, calc((100% - 28rem) / 2)) 1rem;
     }
-    .preview-header { padding: .5rem 0 .75rem; }
+    .preview-header {
+      position: relative;
+      z-index: 1;
+      padding: .5rem 0 .75rem;
+      background: linear-gradient(var(--preview-paper) 65%, var(--paper));
+    }
+    .preview-header::after {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 1rem;
+      background: linear-gradient(var(--paper), transparent);
+      pointer-events: none;
+    }
     .bezel {
       width: max-content;
       margin: 0 auto;
@@ -67,21 +82,21 @@
     .preview.backlit img { filter: var(--ink-filter); }
     .preview.backlit.dark img { filter: invert(1) var(--ink-filter); }
     fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
-    .settings-row, #colors {
+    .settings-panel {
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: .75rem;
       padding: .75rem;
+      min-height: 48px;
     }
-    .settings-row {
+    .toggle {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: .75rem;
-      min-height: 48px;
       font-weight: 650;
     }
-    .theme { display: block; margin-bottom: .75rem; padding-block: .5rem; }
+    .theme { padding-block: .5rem; font-weight: 650; }
     .theme-options {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -97,7 +112,7 @@
     }
     .theme-options input { margin: 0; accent-color: var(--accent); }
     .toggle input { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent); }
-    .toggle + .toggle { margin-top: .75rem; }
+    .settings-panel + .settings-panel { margin-top: .75rem; }
     .setting-description {
       margin-top: .2rem;
       color: var(--muted);
@@ -141,8 +156,12 @@
       align-items: center;
       font-size: .9rem;
     }
-    .channel input { width: 100%; height: 44px; margin: 0; }
-    .channel span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .slider { display: flex; touch-action: pan-y pinch-zoom; }
+    .slider input { width: 100%; height: 44px; margin: 0; }
+    @media (pointer: coarse) {
+      .slider input { pointer-events: none; }
+    }
+    .channel > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
     #red { accent-color: #d74f4b; }
     #green { accent-color: #388458; }
     #blue { accent-color: #4b75ca; }
@@ -192,7 +211,7 @@
   </div>
   <main>
     <fieldset id="settings" disabled>
-      <div class="settings-row theme" role="radiogroup" aria-labelledby="theme-label"
+      <div class="settings-panel theme" role="radiogroup" aria-labelledby="theme-label"
            aria-describedby="theme-description">
         <span id="theme-label">Theme</span>
         <div class="theme-options">
@@ -203,7 +222,7 @@
         </div>
         <p class="setting-description" id="theme-description"></p>
       </div>
-      <label class="settings-row toggle">
+      <label class="settings-panel toggle">
         <span>
           <span id="notifications-label">Show notification count</span>
           <span class="setting-description toggle-description" id="notifications-description">
@@ -213,45 +232,47 @@
         <input id="notifications" type="checkbox" role="switch" checked
                aria-labelledby="notifications-label" aria-describedby="notifications-description">
       </label>
-      <label class="settings-row toggle">
-        <span>
-          <span id="backlight-label">Custom backlight color</span>
-          <span class="setting-description toggle-description" id="backlight-description">
-            Only for Simply Digital. Elsewhere, your Pebble settings apply.
+      <div class="settings-panel">
+        <label class="toggle">
+          <span>
+            <span id="backlight-label">Custom backlight color</span>
+            <span class="setting-description toggle-description" id="backlight-description">
+              Only for Simply Digital. Elsewhere, your Pebble settings apply.
+            </span>
           </span>
-        </span>
-        <input id="enabled" type="checkbox" role="switch" aria-controls="colors"
-               aria-labelledby="backlight-label" aria-describedby="backlight-description">
-      </label>
-      <section id="colors" hidden aria-label="Backlight color">
-        <div class="swatches" id="presets" role="group" aria-label="Color presets"></div>
-        <h2>Custom color</h2>
-        <label class="channel">
-          <span>Red</span>
-          <input id="red" type="range" min="0" max="255" value="255">
-          <span id="red-value" aria-hidden="true">255</span>
+          <input id="enabled" type="checkbox" role="switch" aria-controls="colors"
+                 aria-labelledby="backlight-label" aria-describedby="backlight-description">
         </label>
-        <label class="channel">
-          <span>Green</span>
-          <input id="green" type="range" min="0" max="255" value="176">
-          <span id="green-value" aria-hidden="true">176</span>
-        </label>
-        <label class="channel">
-          <span>Blue</span>
-          <input id="blue" type="range" min="0" max="255" value="0">
-          <span id="blue-value" aria-hidden="true">0</span>
-        </label>
-        <div class="custom">
-          <button class="custom-swatch" id="custom-swatch" type="button"
-                  aria-label="Use custom color" aria-pressed="true"></button>
-          <label class="hex-field">
-            Hex
-            <input id="hex" type="text" value="#FFB000" aria-describedby="hex-error"
-                   autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7">
-          </label>
-        </div>
-        <p id="hex-error" hidden>Enter six hex digits, for example #FFB000.</p>
-      </section>
+        <section id="colors" hidden aria-label="Backlight color">
+          <div class="swatches" id="presets" role="group" aria-label="Color presets"></div>
+          <h2>Custom color</h2>
+          <div class="channel">
+            <label for="red">Red</label>
+            <div class="slider"><input id="red" type="range" min="0" max="255" value="255"></div>
+            <span id="red-value" aria-hidden="true">255</span>
+          </div>
+          <div class="channel">
+            <label for="green">Green</label>
+            <div class="slider"><input id="green" type="range" min="0" max="255" value="176"></div>
+            <span id="green-value" aria-hidden="true">176</span>
+          </div>
+          <div class="channel">
+            <label for="blue">Blue</label>
+            <div class="slider"><input id="blue" type="range" min="0" max="255" value="0"></div>
+            <span id="blue-value" aria-hidden="true">0</span>
+          </div>
+          <div class="custom">
+            <button class="custom-swatch" id="custom-swatch" type="button"
+                    aria-label="Use custom color" aria-pressed="true"></button>
+            <label class="hex-field">
+              Hex
+              <input id="hex" type="text" value="#FFB000" aria-describedby="hex-error"
+                     autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7">
+            </label>
+          </div>
+          <p id="hex-error" hidden>Enter six hex digits, for example #FFB000.</p>
+        </section>
+      </div>
     </fieldset>
     <div class="sync">
       <p id="status" role="status">Connect your watch and open Simply Digital.</p>
@@ -271,7 +292,9 @@
     const SUNSET_THEME = 3;
     const DARK_DURING_QUIET_TIME = 1;
     const DARK_WHILE_SUN_DOWN = 2;
-    const DEFAULT_COLOR = 0xFFB000;
+    const AMBER_PRESET = 0xD33B08;
+    const DEFAULT_CUSTOM_COLOR = 0xFFB000;
+    const SLIDER_DRAG_THRESHOLD = 8;
     const INPUT_DELAY = 250;
     const RESPONSE_TIMEOUT = 8000;
     const themeDescriptions = [
@@ -286,7 +309,7 @@
       ['Lime', 0x7FFF00], ['Green', 0x00FF00], ['Cyan', 0x00FFFF],
       ['Blue', 0x0000FF], ['Purple', 0x7F00FF], ['Magenta', 0xFF00FF],
       ['Pink', 0xFF66CC], ['Warm White', 0xFFBFA2], ['Cool White', 0xFFFFFF],
-      ['Amber', 0xD33B08], ['LCD Green', 0xA8E050], ['Turquoise', 0x32E0C4], ['Ice Blue', 0x82B8FF]
+      ['Amber', AMBER_PRESET], ['LCD Green', 0xA8E050], ['Turquoise', 0x32E0C4], ['Ice Blue', 0x82B8FF]
     ];
 
     const enabled = document.getElementById('enabled');
@@ -310,8 +333,8 @@
       shift: 16 - 8 * index
     }));
 
-    let customColor = DEFAULT_COLOR;
-    let presetColor = null;
+    let customColor = DEFAULT_CUSTOM_COLOR;
+    let presetColor = AMBER_PRESET;
     let darkModes = 0;
     let applied = null;
     let busy = false;
@@ -499,6 +522,58 @@
       scheduleSend(delay);
     }
 
+    function handleSliderGestures(input) {
+      const slider = input.parentElement;
+      let gesture;
+
+      function updateValue(clientX, delay) {
+        const {left, width} = slider.getBoundingClientRect();
+        const fraction = Math.min(1, Math.max(0, (clientX - left) / width));
+        const value = Math.round(fraction * 255);
+        if (value !== input.valueAsNumber) {
+          input.valueAsNumber = value;
+          updateFromSliders(delay);
+        }
+      }
+
+      // Touch devices can scroll over the slider before any value is changed.
+      slider.addEventListener('pointerdown', event => {
+        if (event.target !== slider || !event.isPrimary || event.button !== 0 || input.matches(':disabled')) {
+          return;
+        }
+        gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false};
+        slider.setPointerCapture(event.pointerId);
+      });
+      slider.addEventListener('pointermove', event => {
+        if (gesture?.id !== event.pointerId) {
+          return;
+        }
+        if (!gesture.dragging) {
+          const x = Math.abs(event.clientX - gesture.x);
+          const y = Math.abs(event.clientY - gesture.y);
+          if (y >= SLIDER_DRAG_THRESHOLD && y >= x) {
+            gesture = undefined;
+            return;
+          }
+          if (x < SLIDER_DRAG_THRESHOLD) {
+            return;
+          }
+          gesture.dragging = true;
+        }
+        updateValue(event.clientX, INPUT_DELAY);
+      });
+      slider.addEventListener('pointerup', event => {
+        if (gesture?.id === event.pointerId) {
+          const moved = Math.max(Math.abs(event.clientX - gesture.x), Math.abs(event.clientY - gesture.y));
+          if (gesture.dragging || moved < SLIDER_DRAG_THRESHOLD) {
+            updateValue(event.clientX, 0);
+          }
+          gesture = undefined;
+        }
+      });
+      slider.addEventListener('lostpointercapture', () => { gesture = undefined; });
+    }
+
     addSwatches(document.getElementById('presets'), presets);
     renderColor(true);
     customSwatch.addEventListener('click', () => {
@@ -515,6 +590,7 @@
     channels.forEach(({input}) => {
       input.addEventListener('input', () => updateFromSliders(INPUT_DELAY));
       input.addEventListener('change', () => updateFromSliders(0));
+      handleSliderGestures(input);
     });
     hex.addEventListener('input', () => {
       const value = hex.value.trim().replace(/^#/, '');

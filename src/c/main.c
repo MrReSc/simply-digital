@@ -48,7 +48,8 @@
 #define DISPLAY_THEME_MASK (3u << 25)
 #define DISPLAY_HIDE_NOTIFICATIONS (1u << 27)
 #define BACKLIGHT_PRESET_SELECTED (1u << 28)
-#define BACKLIGHT_DEFAULT 0xFFB000u
+#define BACKLIGHT_AMBER_PRESET 0xD33B08u
+#define BACKLIGHT_DEFAULT_CUSTOM_COLOR 0xFFB000u
 #define DISPLAY_SETTINGS_MASK (BACKLIGHT_PRESET_SELECTED | DISPLAY_HIDE_NOTIFICATIONS | \
                                DISPLAY_THEME_MASK | BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
 #define DARK_DURING_QUIET_TIME (1u << 0)
@@ -119,8 +120,8 @@ static bool s_notification_setting_pending = true;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
 static DisplaySettings s_display_settings = {
-  .options = BACKLIGHT_DEFAULT,
-  .custom_color = BACKLIGHT_DEFAULT,
+  .options = BACKLIGHT_PRESET_SELECTED | BACKLIGHT_AMBER_PRESET,
+  .custom_color = BACKLIGHT_DEFAULT_CUSTOM_COLOR,
 };
 static uint32_t s_backlight_reply_id;
 static BacklightStatus s_backlight_reply_status;
