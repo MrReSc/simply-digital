@@ -20,9 +20,10 @@ the frame edges and between the indicators and the divider below. Status values
 use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit.
 The 5 × 7 pixel labels and weekday, together with the reversed
 `24H`/`AM`/`PM` indicator, give the interface its 1980s instrument-LCD style.
-The three status rows are each 32 px high and use aligned labels, icons and
-values. With the notification count enabled, the battery icon sits opposite
-the time-format indicator and turns red below 20% charge.
+The three 32 px status rows use a shared two-column grid. The weekday labels
+the top-right date cell, with a calendar icon beside the numeric date. With
+the notification count enabled, the battery icon sits opposite the time-format
+indicator and turns red below 20% charge.
 
 ## Build and install
 
@@ -53,9 +54,10 @@ six-digit RGB value. The preview stays visible at the top as you scroll and
 updates as you edit. The watch applies changes automatically. The bundled
 settings page works without internet access.
 
-Display settings are stored on the watch. System screens and
-notifications use your system backlight color. Brightness, duration and
-activation follow your watch settings.
+Display settings are stored on the watch. Simply Digital applies its
+backlight color before drawing the first frame when returning from the
+launcher. System screens and notifications use your system backlight color.
+Brightness, duration and activation follow your watch settings.
 
 ## Android notification count
 
@@ -88,9 +90,10 @@ dashes.
 
 Use the PBW from `build/`, the 200 × 228 Emery gallery in
 [`store-assets/appstore-24h/`](store-assets/appstore-24h/), and the text in
-[STORE_LISTING.md](STORE_LISTING.md). Supply public privacy and support links
-in the store entry. The build includes the complete licenses and notices in
-the PBW and embeds both layout previews in the settings page for offline use.
+[STORE_LISTING.md](STORE_LISTING.md), including the public privacy and support
+links. Manage the [Emery banner](store-assets/emery_banner.png) in the Pebble
+Developer Dashboard. The PBW includes the complete licenses and notices and
+embeds both layout previews for offline use.
 
 ## License
 

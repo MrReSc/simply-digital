@@ -17,6 +17,13 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.4.0
+
+Aligns the date and status fields in a consistent two-column layout and adds a
+calendar icon. The notification field shows dashes while waiting for the phone.
+The custom backlight color applies as soon as the watchface opens from the
+launcher. The settings previews and Store gallery show the updated layout.
+
 ## Release notes for 1.3.0
 
 Turn off the notification count to show the battery icon and percentage next
@@ -62,6 +69,7 @@ sun times and a monochrome rounded LCD layout.
 
 - `build/simply-digital.pbw`
 - [24-hour Emery gallery](store-assets/appstore-24h/) in filename order, starting with the overview GIF
+- [Emery banner](store-assets/emery_banner.png) for the Developer Dashboard
 
 ## Store URLs
 
