@@ -17,6 +17,10 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.4.1
+
+Adds a bottom segment to the digit 9 in the clock display.
+
 ## Release notes for 1.4.0
 
 Aligns the date and status fields in a consistent two-column layout and adds a

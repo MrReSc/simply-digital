@@ -1,16 +1,15 @@
 # Third-party notices
 
-## Digital Numbers
+## Simply Digital Display
 
-[`resources/fonts/DigitalNumbers-Regular.ttf`](resources/fonts/DigitalNumbers-Regular.ttf)
-is from [Digital Numbers Font](https://github.com/s-a/digital-numbers-font/tree/6c52a4a7c0ccb60ee0834ea680fe890224fc3a58),
-commit `6c52a4a7c0ccb60ee0834ea680fe890224fc3a58`.
+[`resources/fonts/SimplyDigitalDisplay-Regular.ttf`](resources/fonts/SimplyDigitalDisplay-Regular.ttf)
+is based on [Digital Numbers Font](https://github.com/s-a/digital-numbers-font/tree/6c52a4a7c0ccb60ee0834ea680fe890224fc3a58),
+commit `6c52a4a7c0ccb60ee0834ea680fe890224fc3a58`. The modified font uses
+the bottom segment from the digit 8 in the digit 9 and has its own family name.
 
 Copyright (c) 2015, Stephan Ahlf. Licensed under the SIL Open Font License,
 Version 1.1. The complete license is in
 [LICENSES/DigitalNumbers-OFL-1.1.txt](LICENSES/DigitalNumbers-OFL-1.1.txt).
-The font file is bundled unchanged and its name is not used to imply
-endorsement.
 
 ## SunCalc 1.9.0
 

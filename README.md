@@ -14,8 +14,8 @@ This watchface was developed with the assistance of coding AI.
 - Sunrise and sunset calculated locally on the paired phone with SunCalc 1.9.0.
 - Unavailable Health and sun time values appear as dashes.
 
-The clock updates once per minute. Its 80 px
-Digital Numbers digits use compact spacing. The visible time is centred between
+The clock updates once per minute. Its 80 px Simply Digital Display digits
+use compact spacing. The visible time is centred between
 the frame edges and between the indicators and the divider below. Status values
 use Pebble's Gothic 24 Bold system font. Long values use Gothic 18 Bold to fit.
 The 5 × 7 pixel labels and weekday, together with the reversed
@@ -100,8 +100,9 @@ for the build, capture, tagging and Appstore verification workflow.
 
 ## License
 
-Original work: Copyright 2026 MrReSc, [Apache-2.0](LICENSE). Digital Numbers:
-SIL Open Font License 1.1. SunCalc 1.9.0: BSD-2-Clause, bundled unchanged. See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and licenses.
+Original work: Copyright 2026 MrReSc, [Apache-2.0](LICENSE). Simply Digital
+Display (based on Digital Numbers): SIL Open Font License 1.1. SunCalc 1.9.0:
+BSD-2-Clause, bundled unchanged. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+for attribution and licenses.
 
 Independent watchface; not an official Casio, Pebble or Core Devices app.

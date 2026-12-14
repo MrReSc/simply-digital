@@ -535,7 +535,7 @@ static void prv_draw_time(GContext *ctx, GRect area) {
     {40, 52, 16, 97}, {8, 52, 20, 93}, {40, 52, 16, 97},
     {38, 53, 16, 97}, {40, 52, 20, 93}, {40, 52, 16, 97},
     {40, 52, 16, 97}, {38, 53, 16, 93}, {40, 52, 16, 97},
-    {40, 52, 16, 93},
+    {40, 52, 16, 97},
   };
 
   const int pair_width = TIME_DIGIT_PITCH + TIME_DIGIT_WIDTH;
