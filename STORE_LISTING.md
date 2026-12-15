@@ -17,6 +17,12 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.4.3
+
+Refreshes the settings page with Pebble-inspired light and dark styling and
+clearer help text. Groups the backlight controls, defaults to Amber for new
+settings, and lets you scroll over the RGB sliders without moving them.
+
 ## Release notes for 1.4.2
 
 Reduces background work when updating steps, heart rate and Android

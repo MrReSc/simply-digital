@@ -1,9 +1,12 @@
 # Store assets
 
 Upload the [24-hour Emery gallery](appstore-24h/) in filename order. The
-200 × 228 overview GIF cycles through the four stills. Light shows the
-notification count, and Dark shows the battery percentage. Both themes
-appear with and without Amber backlighting.
+200 × 228 overview GIF loops through the four stills at 1.25 seconds per
+frame. Light shows the notification count, and Dark shows the battery
+percentage. The lit Light capture uses Retro Blue (`#00EAFE`), and the lit
+Dark capture uses Retro Amber (`#FB8B00`). See the
+[release capture instructions](../.agents/skills/pebble-release/references/release-process.md#4-capture-deterministic-store-screenshots)
+for the emulator settings.
 
 The Emery captures use simulated notification counts, Health values, battery
 levels and sun times. The light versions with and without the notification

@@ -86,7 +86,8 @@ complete frame.
 
 Capture the four stills in `store-assets/appstore-24h/` in 24-hour format. Use
 the notification count in Light and the battery percentage in Dark. Capture
-both themes with the backlight off and with Amber (`#D33B08`). Use the QEMU
+both themes with the backlight off and with a custom backlight color. Use Retro
+Blue (`#00EAFE`) for Light and Retro Amber (`#FB8B00`) for Dark. Use the QEMU
 display capture for the lit screens so the backlight is visible. Assemble the
 four stills in filename order into `emery_00_overview.gif` for the first slot.
 
@@ -99,31 +100,31 @@ for watchface-only visual changes.
 
 For the notification fixture, send `10006=2`. Send each display setting with
 a distinct request ID in key `10007` and the display value in key `10008`.
-Set key `10011` to `0xFFB000` to keep the custom colour separate from
-the Amber preset. The CLI takes decimal values for `--int`, so pass
-hexadecimal values through Bash arithmetic expansion.
+Set key `10011` to the custom RGB value listed below. Use Bash arithmetic
+expansion to pass hexadecimal values as decimal arguments to `--int`.
 
 Save each Emery still at its native size of `200 × 228` pixels.
 
-| File | Layout | Backlight | Display setting for key `10008` |
-| --- | --- | --- | --- |
-| `emery_01_light_notifications.png` | Light, notifications | Off | `0x00FFB000` |
-| `emery_02_dark_battery.png` | Dark, battery | Off | `0x0AFFB000` |
-| `emery_03_light_amber_notifications.png` | Light, notifications | Amber | `0x11D33B08` |
-| `emery_04_dark_amber_battery.png` | Dark, battery | Amber | `0x1BD33B08` |
+| File | Layout | Backlight | Display setting `10008` | Custom RGB `10011` |
+| --- | --- | --- | --- | --- |
+| `emery_01_light_notifications.png` | Light, notifications | Off | `0x00FFB000` | `0xFFB000` |
+| `emery_02_dark_battery.png` | Dark, battery | Off | `0x0AFFB000` | `0xFFB000` |
+| `emery_03_light_retro_blue_notifications.png` | Light, notifications | Retro Blue | `0x0100EAFE` | `0x00EAFE` |
+| `emery_04_dark_retro_amber_battery.png` | Dark, battery | Retro Amber | `0x0BFB8B00` | `0xFB8B00` |
 
 Use `pebble screenshot --no-open --emulator emery` for the unlit images.
-For Amber, activate the backlight while the watchface is visible. Connect to
-the QEMU monitor port recorded in the emulator state file and send
+For the colored stills, press Back in the emulator while the watchface is
+visible to activate the backlight. Connect to the QEMU monitor port recorded
+in the emulator state file and send
 `screendump "/absolute/path/capture.ppm"`. Convert the result to PNG and
-check that Amber is visible.
+check that the corresponding tint is visible.
 
-Use a two-second delay per frame and loop the GIF. Run the command from the
+Use a 1.25-second delay per frame and loop the GIF. Run the command from the
 repository root after checking the four PNGs.
 
 ```bash
 gallery=store-assets/appstore-24h
-magick -delay 200 -loop 0 "$gallery"/emery_0[1-4]*.png \
+magick -delay 125 -loop 0 "$gallery"/emery_0[1-4]*.png \
   "$gallery/emery_00_overview.gif"
 ```
 

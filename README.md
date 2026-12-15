@@ -34,7 +34,7 @@ indicator and turns red below 20% charge.
 | Backlight | Light with notifications | Dark with battery percentage |
 | --- | --- | --- |
 | Off | ![Light theme with notification count and backlight off](store-assets/appstore-24h/emery_01_light_notifications.png) | ![Dark theme with battery percentage and backlight off](store-assets/appstore-24h/emery_02_dark_battery.png) |
-| Amber | ![Light theme with notification count and Amber backlight](store-assets/appstore-24h/emery_03_light_amber_notifications.png) | ![Dark theme with battery percentage and Amber backlight](store-assets/appstore-24h/emery_04_dark_amber_battery.png) |
+| On | ![Light theme with notification count and Retro Blue backlight](store-assets/appstore-24h/emery_03_light_retro_blue_notifications.png) | ![Dark theme with battery percentage and Retro Amber backlight](store-assets/appstore-24h/emery_04_dark_retro_amber_battery.png) |
 
 [View the animated overview](store-assets/appstore-24h/emery_00_overview.gif).
 
