@@ -740,9 +740,14 @@ static void prv_send_display_state(void) {
   s_backlight_reply_id = 0;
 }
 
-static bool prv_is_uint32_tuple(const Tuple *tuple) {
-  return tuple->length == sizeof(uint32_t) &&
+static bool prv_is_32bit_integer_tuple(const Tuple *tuple) {
+  return tuple && tuple->length == sizeof(uint32_t) &&
       (tuple->type == TUPLE_INT || tuple->type == TUPLE_UINT);
+}
+
+static bool prv_is_sun_value_tuple(const Tuple *tuple) {
+  return prv_is_32bit_integer_tuple(tuple) &&
+      (tuple->type == TUPLE_INT || tuple->value->uint32 <= INT32_MAX);
 }
 
 static bool prv_valid_display_settings(DisplaySettings settings) {
@@ -753,7 +758,8 @@ static bool prv_valid_display_settings(DisplaySettings settings) {
 }
 
 static BacklightStatus prv_set_display_settings(const Tuple *options, const Tuple *custom_color) {
-  if (!prv_is_uint32_tuple(options) || (custom_color && !prv_is_uint32_tuple(custom_color))) {
+  if (!prv_is_32bit_integer_tuple(options) ||
+      (custom_color && !prv_is_32bit_integer_tuple(custom_color))) {
     return BacklightStatusInvalid;
   }
   const DisplaySettings settings = {
@@ -787,7 +793,7 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
 }
 
 static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tuple *request) {
-  if (!prv_is_uint32_tuple(request) || request->value->uint32 == 0) {
+  if (!prv_is_32bit_integer_tuple(request) || request->value->uint32 == 0) {
     return;
   }
   const Tuple *options = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_SETTING);
@@ -884,18 +890,22 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
   }
   const Tuple *count = dict_find(iterator, MESSAGE_KEY_NOTIFICATION_COUNT);
   if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) &&
-      count && count->length == sizeof(int32_t) &&
-      (count->type == TUPLE_INT || count->type == TUPLE_UINT)) {
+      prv_is_32bit_integer_tuple(count)) {
     const int32_t value = count->value->int32;
     if ((value >= 0 && value <= NOTIFICATION_COUNT_LIMIT) ||
         (count->type == TUPLE_INT && value == NOTIFICATION_COUNT_UNAVAILABLE)) {
       prv_update_notification_count(value);
     }
   }
-  Tuple *sunrise_tuple = dict_find(iterator, MESSAGE_KEY_SUNRISE_MINUTES);
-  Tuple *sunset_tuple = dict_find(iterator, MESSAGE_KEY_SUNSET_MINUTES);
-  Tuple *date_tuple = dict_find(iterator, MESSAGE_KEY_SUN_DATE);
+  const Tuple *sunrise_tuple = dict_find(iterator, MESSAGE_KEY_SUNRISE_MINUTES);
+  const Tuple *sunset_tuple = dict_find(iterator, MESSAGE_KEY_SUNSET_MINUTES);
+  const Tuple *date_tuple = dict_find(iterator, MESSAGE_KEY_SUN_DATE);
   if (!sunrise_tuple || !sunset_tuple || !date_tuple) {
+    return;
+  }
+  if (!prv_is_sun_value_tuple(sunrise_tuple) ||
+      !prv_is_sun_value_tuple(sunset_tuple) || !prv_is_sun_value_tuple(date_tuple)) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data type or size");
     return;
   }
 

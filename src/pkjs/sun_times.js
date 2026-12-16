@@ -10,7 +10,7 @@ function isFiniteNumber(value) {
   return typeof value === 'number' && isFinite(value);
 }
 
-function isValidCoordinate(latitude, longitude) {
+function isValidCoordinates(latitude, longitude) {
   return isFiniteNumber(latitude) && latitude >= -90 && latitude <= 90 &&
       isFiniteNumber(longitude) && longitude >= -180 && longitude <= 180;
 }
@@ -32,7 +32,7 @@ function calculateSunTimes(date, latitude, longitude) {
   if (!isValidDate(date)) {
     throw new Error('invalid date');
   }
-  if (!isValidCoordinate(latitude, longitude)) {
+  if (!isValidCoordinates(latitude, longitude)) {
     throw new Error('invalid coordinates');
   }
 
@@ -49,5 +49,6 @@ function calculateSunTimes(date, latitude, longitude) {
 
 module.exports = {
   NO_SUN_EVENT: NO_SUN_EVENT,
+  isValidCoordinates: isValidCoordinates,
   calculate: calculateSunTimes
 };

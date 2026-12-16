@@ -229,9 +229,30 @@
     }
     #hex[aria-invalid="true"] { border-color: var(--error); }
     #hex-error { margin: .35rem 0 0; color: var(--error); font-size: .85rem; }
-    .sync { display: flex; gap: .5rem; align-items: center; margin-top: .75rem; min-height: 2.5rem; }
+    .sync:not([hidden]) { display: flex; gap: .5rem; align-items: center; margin-top: .75rem; min-height: 2.5rem; }
     #status { margin: 0; font-size: .85rem; color: var(--muted); }
-    #retry {
+    #coordinates label { display: flex; flex-direction: column; gap: .25rem; font-size: .875rem; }
+    #coordinates input {
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      padding: .375rem .5rem;
+      border: 1px solid var(--control-line);
+      border-radius: .625rem;
+      color: var(--ink);
+      background: var(--paper);
+      font: inherit;
+    }
+    #coordinates input[aria-invalid="true"] { border-color: var(--error); }
+    #coordinates:not([hidden]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .5rem;
+      margin-top: .5rem;
+    }
+    #sun-location { margin-top: .75rem; }
+    #location-status { margin: 0; font-size: .85rem; color: var(--muted); }
+    #retry, #save-location {
       flex-shrink: 0;
       border: 1px solid var(--control-line);
       border-radius: 2rem;
@@ -243,7 +264,7 @@
     :focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
     fieldset:disabled { opacity: .65; }
     @media (hover: hover) {
-      .swatch:enabled:hover, #retry:hover { border-color: var(--accent-strong); }
+      .swatch:enabled:hover, #retry:hover, #save-location:enabled:hover { border-color: var(--accent-strong); }
       .theme-options label:has(input:enabled):hover { border-color: var(--accent-strong); }
     }
     @media (forced-colors: active) {
@@ -331,9 +352,39 @@
         </section>
       </div>
     </fieldset>
+    <form id="sun-location" class="settings-panel">
+      <fieldset id="location-fields" disabled>
+        <label class="toggle">
+          <span>
+            <span id="manual-location-label">Manual location</span>
+            <span class="setting-description toggle-description" id="location-description">
+              Turn on to use your own coordinates.
+            </span>
+          </span>
+          <input id="manual-location" type="checkbox" role="switch" aria-controls="coordinates"
+                 aria-labelledby="manual-location-label" aria-describedby="location-description">
+        </label>
+        <div id="coordinates" hidden>
+          <label>
+            Latitude
+            <input id="latitude" type="text" placeholder="47.19669"
+                   title="Enter Technikwelt Solothurn (47.19669° N)" autocomplete="off" spellcheck="false">
+          </label>
+          <label>
+            Longitude
+            <input id="longitude" type="text" placeholder="7.59655"
+                   title="Enter Technikwelt Solothurn (7.59655° E)" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+      </fieldset>
+      <div class="sync" id="location-actions" hidden>
+        <button id="save-location" type="submit" disabled>Save location</button>
+        <p id="location-status" role="status"></p>
+      </div>
+    </form>
     <div class="sync">
       <p id="status" role="status">Connect your watch and open Simply Digital.</p>
-      <button id="retry" type="button">Try again</button>
+      <button id="retry" type="button" hidden>Try again</button>
     </div>
   </main>
   <script>
@@ -383,6 +434,15 @@
     const hexError = document.getElementById('hex-error');
     const status = document.getElementById('status');
     const retry = document.getElementById('retry');
+    const locationForm = document.getElementById('sun-location');
+    const locationFields = document.getElementById('location-fields');
+    const manualLocation = document.getElementById('manual-location');
+    const coordinateFields = document.getElementById('coordinates');
+    const latitude = document.getElementById('latitude');
+    const longitude = document.getElementById('longitude');
+    const saveLocation = document.getElementById('save-location');
+    const locationActions = document.getElementById('location-actions');
+    const locationStatus = document.getElementById('location-status');
     const swatches = new Map();
     const channels = ['red', 'green', 'blue'].map((name, index) => ({
       input: document.getElementById(name),
@@ -395,6 +455,7 @@
     let darkModes = 0;
     let applied = null;
     let busy = false;
+    let locationBusy = false;
     let timer;
 
     function colorHex(rgb) {
@@ -473,7 +534,7 @@
       retry.hidden = !retryAvailable;
     }
 
-    async function watchRequest(message) {
+    async function configRequest(message) {
       let timeout;
       try {
         const deadline = new Promise(resolve => {
@@ -487,13 +548,88 @@
       }
     }
 
+    function showLocation(coordinates) {
+      manualLocation.checked = coordinates !== null;
+      coordinateFields.hidden = !coordinates;
+      latitude.value = coordinates ? coordinates.latitude : '';
+      longitude.value = coordinates ? coordinates.longitude : '';
+      latitude.removeAttribute('aria-invalid');
+      longitude.removeAttribute('aria-invalid');
+    }
+
+    function showLocationStatus(message = '', retryAvailable = false) {
+      locationStatus.textContent = message;
+      saveLocation.hidden = !manualLocation.checked && !retryAvailable;
+      saveLocation.textContent = retryAvailable ? 'Try again' : 'Save location';
+      locationActions.hidden = saveLocation.hidden && !message;
+    }
+
+    async function loadSunLocation() {
+      if (!locationFields.disabled || locationBusy) {
+        return;
+      }
+      locationBusy = true;
+      saveLocation.disabled = true;
+      const reply = await configRequest({type: 'getSunLocation'});
+      locationBusy = false;
+      saveLocation.disabled = false;
+      if (!reply || !reply.ok) {
+        showLocationStatus('Could not read the location settings.', true);
+        return;
+      }
+      showLocation(reply.coordinates);
+      locationFields.disabled = false;
+      showLocationStatus();
+    }
+
+    function readCoordinate(input, limit) {
+      const text = input.value.trim().replace(',', '.');
+      const value = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ? Number(text) : NaN;
+      const valid = Number.isFinite(value) && Math.abs(value) <= limit;
+      input.setAttribute('aria-invalid', String(!valid));
+      return valid ? value : NaN;
+    }
+
+    async function saveSunLocation() {
+      if (locationBusy) {
+        return;
+      }
+      if (locationFields.disabled) {
+        loadSunLocation();
+        return;
+      }
+      let coordinates = null;
+      if (manualLocation.checked) {
+        coordinates = {latitude: readCoordinate(latitude, 90), longitude: readCoordinate(longitude, 180)};
+        if (Number.isNaN(coordinates.latitude) || Number.isNaN(coordinates.longitude)) {
+          showLocationStatus();
+          (Number.isNaN(coordinates.latitude) ? latitude : longitude).focus();
+          return;
+        }
+      }
+      locationBusy = true;
+      locationFields.disabled = true;
+      saveLocation.disabled = true;
+      showLocationStatus(manualLocation.checked ? 'Saving location…' : '');
+      const reply = await configRequest({type: 'setSunLocation', coordinates});
+      locationBusy = false;
+      locationFields.disabled = false;
+      saveLocation.disabled = false;
+      if (!reply || !reply.ok) {
+        showLocationStatus('Could not save the location on the phone.', true);
+        return;
+      }
+      showLocation(reply.coordinates);
+      showLocationStatus(manualLocation.checked ? 'Saved on phone.' : '');
+    }
+
     async function loadSetting() {
       if (busy || !settings.disabled) {
         return;
       }
       busy = true;
       showStatus('Reading watch settings…');
-      const reply = await watchRequest({type: 'getBacklight'});
+      const reply = await configRequest({type: 'getBacklight'});
       busy = false;
       if (!reply || !reply.ok) {
         showStatus('Connect your watch and open Simply Digital.', true);
@@ -508,7 +644,7 @@
       themeOptions[(reply.setting >> THEME_SHIFT) & THEME_MASK].checked = true;
       settings.disabled = false;
       renderColor(true);
-      showStatus('Ready');
+      showStatus('Connected to watch');
     }
 
     function selectedSetting() {
@@ -532,7 +668,7 @@
       const request = {type: 'setBacklight', setting: selectedSetting(), customColor};
       busy = true;
       showStatus('Applying…');
-      const reply = await watchRequest(request);
+      const reply = await configRequest(request);
       busy = false;
       if (!reply || !reply.ok || reply.setting !== request.setting || reply.customColor !== request.customColor) {
         // The watch may have applied the change before the connection dropped.
@@ -676,10 +812,29 @@
         scheduleSend(0);
       }
     });
+    manualLocation.addEventListener('change', () => {
+      coordinateFields.hidden = !manualLocation.checked;
+      if (manualLocation.checked) {
+        showLocationStatus();
+      } else {
+        saveSunLocation();
+      }
+    });
+    [latitude, longitude].forEach(input => {
+      input.addEventListener('input', () => {
+        input.removeAttribute('aria-invalid');
+        showLocationStatus();
+      });
+    });
+    locationForm.addEventListener('submit', event => {
+      event.preventDefault();
+      saveSunLocation();
+    });
     if (window.Pebble) {
       window.Pebble.addEventListener('ready', event => {
         if (event.target === 'pkjs') {
           loadSetting();
+          loadSunLocation();
         }
       });
     }

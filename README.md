@@ -51,6 +51,21 @@ pebble install --phone <IP_ADDRESS>
 
 Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
 
+## Tests
+
+Run the companion tests with Node.js. Build the PBW before running the
+integration tests. The settings page test uses headless Firefox and a simulated
+Pebble connection. The watch test uses the Emery emulator, Python 3 and Pillow.
+
+```sh
+node --test tests/*.js
+pebble build
+python3 tests/config_page_test.py
+python3 tests/emery_test.py
+```
+
+The Emery test saves screenshots and its command log under `build/emery-test-*`.
+
 ## Display settings
 
 Open the Simply Digital settings gear in the Pebble app while the watch is
@@ -89,15 +104,23 @@ date if a daily refresh fails or the phone is disconnected. While connected,
 the watch retries a failed refresh after 15 minutes and then hourly. It also
 tries when the Pebble app reconnects or PebbleKit JS restarts.
 
-The app makes no web requests and does not store or transmit coordinates to a
-web service. The phone's location provider may use GPS, Wi-Fi or cellular
-services. Health data stays on the watch. See [PRIVACY.md](PRIVACY.md).
+Simply Digital uses your phone's location by default. Turn on Manual location
+below the backlight settings to enter and save a latitude and longitude in
+decimal degrees. Turning the switch off immediately restores automatic
+location. Manual coordinates are stored in the Pebble app on your phone and
+need no location permission. Changing the location recalculates the forecast
+without waiting for the next day. If delivery fails, the app tries again when
+the watch reconnects.
 
-Sun times use the phone's local time zone, including daylight saving; phone and
-watch should use the same time zone. A location change may not be reflected
-until the next successful daily refresh. Terrain, observer height and current
-weather are not modeled. If today's times are unavailable, both fields show
-dashes.
+Only the calculated times and dates go to the watch. The app makes no web
+requests. In Automatic mode the phone's location provider may use GPS, Wi-Fi
+or cellular services. Health data stays on the watch. See [PRIVACY.md](PRIVACY.md).
+
+Sun times use the phone's local time zone, including daylight saving. Phone and
+watch should use the same time zone. In Automatic mode, travel may not be
+reflected until the next successful daily refresh. Terrain, observer height and
+current weather are not modeled. If today's times are unavailable, both fields
+show dashes.
 
 ## Publication
 

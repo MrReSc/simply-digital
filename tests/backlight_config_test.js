@@ -103,4 +103,20 @@ watchReply(timedOut.payload.BACKLIGHT_REQUEST_ID, 0);
 assert.equal(replies.length, 0);
 assert.equal(timers.size, 0);
 
+configure('getBacklight');
+const rejected = messages.shift();
+rejected.nack();
+elapse(250);
+messages.shift().nack();
+assert.deepEqual(replies.shift(), {ok: false, error: 'connection'});
+assert.equal(timers.size, 0);
+
+configure('getBacklight');
+const recovered = messages.shift();
+watchReply(rejected.payload.BACKLIGHT_REQUEST_ID, 0);
+assert.equal(replies.length, 0);
+watchReply(recovered.payload.BACKLIGHT_REQUEST_ID, amberPreset, 0, 0, 0x1000000);
+assert.deepEqual(replies.shift(), {ok: false, error: 'invalid'});
+assert.equal(timers.size, 0);
+
 console.log('backlight_config_test: ok');

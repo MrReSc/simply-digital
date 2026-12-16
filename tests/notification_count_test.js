@@ -130,7 +130,7 @@ assert.strictEqual(watchface.messages.length, 0);
 update(12);
 var lost = takeCount(watchface, 12);
 update(13);
-watchface.elapse(5000);
+watchface.elapse(12000);
 watchface.elapse(2000);
 var resent = takeCount(watchface, 13);
 lost.acknowledge();
@@ -143,12 +143,19 @@ takeCount(watchface, 13).acknowledge();
 
 update(14);
 takeCount(watchface, 14).fail();
-[2000, 4000, 8000, 16000, 30000, 30000].forEach(function(delay) {
+[2000, 4000, 8000].forEach(function(delay) {
   watchface.elapse(delay);
   takeCount(watchface, 14).fail();
 });
+update(15);
+assert.strictEqual(watchface.messages.length, 0);
+watchface.elapse(300000);
+takeCount(watchface, 15).fail();
+watchface.elapse(300000);
+takeCount(watchface, 15).fail();
+update(16);
 watchface.enabled(true);
-takeCount(watchface, 14).acknowledge();
+takeCount(watchface, 16).acknowledge();
 assert.strictEqual(watchface.timers.size, 0);
 
 update(15);
@@ -167,5 +174,12 @@ assert.strictEqual(watchface.messages.length, 0);
 update(17);
 takeCount(watchface, 17).acknowledge();
 assert.strictEqual(watchface.timers.size, 0);
+
+update(18);
+takeCount(watchface, 18).fail();
+assert.strictEqual(watchface.timers.size, 1);
+watchface.enabled(false);
+assert.strictEqual(watchface.timers.size, 0);
+assert.strictEqual(watchface.messages.length, 0);
 
 console.log('notification_count_test: ok');

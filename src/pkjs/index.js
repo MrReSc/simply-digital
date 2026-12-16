@@ -8,31 +8,46 @@ var LOCATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 var LOCATION_TIMEOUT_MS = 15000;
 var LOCATION_DEADLINE_MS = 45000;
 var SUN_FORECAST_DAYS = 7;
+var SUN_LOCATION_STORAGE_KEY = 'sunLocation';
+// Give PebbleKit time to report its own AppMessage timeout first.
+var APP_MESSAGE_ACK_TIMEOUT_MS = 12000;
 var NOTIFICATIONS_PLUGIN_UUID = '00000000-0000-0000-0001-000000000005';
 var NOTIFICATION_COUNT_LIMIT = 200;
 var NOTIFICATION_COUNT_UNAVAILABLE = -1;
-var NOTIFICATION_RETRY_MS = 2000;
-var NOTIFICATION_MAX_RETRY_MS = 30000;
-var NOTIFICATION_ACK_TIMEOUT_MS = 5000;
+var NOTIFICATION_RETRY_DELAYS_MS = [2000, 4000, 8000, 5 * 60 * 1000];
 var DISPLAY_MAX_SETTING = 0x1FFFFFFF;
 var BACKLIGHT_COLOR_MASK = 0xFFFFFF;
 var BACKLIGHT_TIMEOUT_MS = 6000;
 var BACKLIGHT_RETRY_MS = 250;
-var requestInProgress = false;
+var sunLocation = loadSunLocation();
+var cancelLocationRequest = null;
+var sunDelivery = null;
 var notificationSource = null;
 var latestNotificationCount = null;
 var deliveredNotificationCount = null;
 var notificationDelivery = null;
-var notificationRetryDelay = NOTIFICATION_RETRY_MS;
+var notificationRetryIndex = 0;
 var nextBacklightRequestId;
 var pendingBacklightRequest = null;
 
-function sendToWatch(payload) {
-  Pebble.sendAppMessage(payload, function() {
-    console.log('simply-digital: message sent');
-  }, function(error) {
+function sendToWatch(payload, onResult) {
+  function failed(error) {
     console.log('simply-digital: message failed: ' + JSON.stringify(error));
-  });
+    if (onResult) {
+      onResult(false);
+    }
+  }
+
+  try {
+    Pebble.sendAppMessage(payload, function() {
+      console.log('simply-digital: message sent');
+      if (onResult) {
+        onResult(true);
+      }
+    }, failed);
+  } catch (error) {
+    failed(error);
+  }
 }
 
 function isDisplaySetting(value) {
@@ -54,6 +69,14 @@ function finishBacklightRequest(request, reply) {
 
 function configMessage(event) {
   var message = event.data || {};
+  if (message.type === 'getSunLocation') {
+    event.respond({ok: true, coordinates: sunLocation.coordinates});
+    return;
+  }
+  if (message.type === 'setSunLocation') {
+    setSunLocation(message.coordinates, event.respond.bind(event));
+    return;
+  }
   var writing = message.type === 'setBacklight';
   if ((!writing && message.type !== 'getBacklight') ||
       (writing && (!isDisplaySetting(message.setting) ||
@@ -133,19 +156,19 @@ function sendNotificationCount() {
       timer: setTimeout(function() {
         notificationDelivery = null;
         sendNotificationCount();
-      }, notificationRetryDelay)
+      }, NOTIFICATION_RETRY_DELAYS_MS[notificationRetryIndex])
     };
-    notificationRetryDelay = Math.min(notificationRetryDelay * 2, NOTIFICATION_MAX_RETRY_MS);
+    notificationRetryIndex = Math.min(notificationRetryIndex + 1, NOTIFICATION_RETRY_DELAYS_MS.length - 1);
   }
 
-  delivery.timer = setTimeout(retry, NOTIFICATION_ACK_TIMEOUT_MS);
+  delivery.timer = setTimeout(retry, APP_MESSAGE_ACK_TIMEOUT_MS);
   try {
     Pebble.sendAppMessage({'NOTIFICATION_COUNT': count}, function() {
       if (!finish()) {
         return;
       }
       deliveredNotificationCount = count;
-      notificationRetryDelay = NOTIFICATION_RETRY_MS;
+      notificationRetryIndex = 0;
       sendNotificationCount();
     }, retry);
   } catch (error) {
@@ -159,7 +182,7 @@ function setNotificationsEnabled(enabled) {
     notificationDelivery = null;
   }
   deliveredNotificationCount = null;
-  notificationRetryDelay = NOTIFICATION_RETRY_MS;
+  notificationRetryIndex = 0;
 
   if (!enabled) {
     var previousSource = notificationSource;
@@ -214,11 +237,64 @@ function setNotificationsEnabled(enabled) {
   }
 }
 
-function sendSunTimes(position) {
+function validSunLocation(coordinates) {
+  return coordinates === null ||
+      (!!coordinates && SunTimes.isValidCoordinates(coordinates.latitude, coordinates.longitude));
+}
+
+function loadSunLocation() {
+  try {
+    var saved = JSON.parse(localStorage.getItem(SUN_LOCATION_STORAGE_KEY));
+    if (saved && validSunLocation(saved.coordinates)) {
+      return {coordinates: saved.coordinates, refreshPending: saved.refreshPending === true};
+    }
+  } catch (error) {
+    // Older installations and unreadable settings both start in automatic mode.
+  }
+  return {coordinates: null, refreshPending: false};
+}
+
+function saveSunLocation(coordinates, refreshPending) {
+  localStorage.setItem(SUN_LOCATION_STORAGE_KEY, JSON.stringify({
+    coordinates: coordinates,
+    refreshPending: refreshPending
+  }));
+}
+
+function setSunLocation(coordinates, respond) {
+  if (!validSunLocation(coordinates)) {
+    respond({ok: false, error: 'invalid'});
+    return;
+  }
+  var previous = sunLocation.coordinates;
+  if (coordinates !== null) {
+    coordinates = {latitude: coordinates.latitude, longitude: coordinates.longitude};
+  }
+  var same = previous === coordinates || (previous && coordinates &&
+      previous.latitude === coordinates.latitude && previous.longitude === coordinates.longitude);
+  if (!same) {
+    try {
+      saveSunLocation(coordinates, true);
+    } catch (error) {
+      respond({ok: false, error: 'storage'});
+      return;
+    }
+    sunLocation = {coordinates: coordinates, refreshPending: true};
+    if (cancelLocationRequest) {
+      cancelLocationRequest();
+    }
+  }
+  respond({ok: true, coordinates: sunLocation.coordinates});
+  if (sunLocation.refreshPending) {
+    requestSunTimes();
+  }
+}
+
+function sendSunTimes(coordinates, location) {
   var date = new Date();
   date.setHours(12, 0, 0, 0);
-  var latitude = position.coords.latitude;
-  var longitude = position.coords.longitude;
+  var latitude = coordinates.latitude;
+  var longitude = coordinates.longitude;
   var today = SunTimes.calculate(date, latitude, longitude);
   var forecast = [];
   for (var day = 1; day < SUN_FORECAST_DAYS; day++) {
@@ -231,20 +307,48 @@ function sendSunTimes(position) {
         (result.date >>> 16) & 255, result.date >>> 24,
         sunrise & 255, sunrise >>> 8, sunset & 255, sunset >>> 8);
   }
+  var delivery = {};
+  sunDelivery = delivery;
+
+  function finishDelivery(sent) {
+    if (sunDelivery !== delivery) {
+      return;
+    }
+    clearTimeout(delivery.timeout);
+    sunDelivery = null;
+    if (sunLocation !== location) {
+      // Finish the transfer before sending the newly selected location.
+      requestSunTimes();
+    } else if (sent && location.refreshPending) {
+      try {
+        saveSunLocation(location.coordinates, false);
+        location.refreshPending = false;
+      } catch (error) {
+        console.log('simply-digital: could not record sun times delivery');
+      }
+    }
+  }
+
+  delivery.timeout = setTimeout(function() {
+    finishDelivery(false);
+  }, APP_MESSAGE_ACK_TIMEOUT_MS);
   sendToWatch({
     'SUNRISE_MINUTES': today.sunrise,
     'SUNSET_MINUTES': today.sunset,
     'SUN_DATE': today.date,
     'SUN_FORECAST': forecast
-  });
+  }, finishDelivery);
 }
 
 function requestSunTimes() {
-  if (requestInProgress) {
+  if (cancelLocationRequest || sunDelivery) {
     return;
   }
-  requestInProgress = true;
-  var pending = true;
+  var location = sunLocation;
+  if (location.coordinates) {
+    sendSunTimes(location.coordinates, location);
+    return;
+  }
   // The native timeout may not cover a permission prompt or a missing callback.
   var deadline = setTimeout(function() {
     if (finishRequest()) {
@@ -253,22 +357,22 @@ function requestSunTimes() {
   }, LOCATION_DEADLINE_MS);
 
   function finishRequest() {
-    if (!pending) {
+    if (cancelLocationRequest !== finishRequest) {
       return false;
     }
-    pending = false;
+    cancelLocationRequest = null;
     clearTimeout(deadline);
-    requestInProgress = false;
     return true;
   }
 
+  cancelLocationRequest = finishRequest;
   try {
     navigator.geolocation.getCurrentPosition(function(position) {
       if (!finishRequest()) {
         return;
       }
       try {
-        sendSunTimes(position);
+        sendSunTimes(position.coords, location);
       } catch (error) {
         console.log('simply-digital: could not send sun times: ' + error.message);
       }
@@ -289,7 +393,11 @@ function requestSunTimes() {
 }
 
 Pebble.addEventListener('ready', function() {
-  sendToWatch({'JS_READY': 1});
+  sendToWatch({'JS_READY': 1}, function() {
+    if (sunLocation.refreshPending) {
+      requestSunTimes();
+    }
+  });
 });
 
 Pebble.addEventListener('appmessage', function(event) {
