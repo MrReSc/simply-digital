@@ -17,6 +17,13 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.5.0
+
+Set a manual location for sunrise and sunset without granting location access.
+Coordinates stay on your phone. Switch back to automatic location at any time.
+Sun times update when you change location. Failed transfers retry when the
+watch reconnects.
+
 ## Release notes for 1.4.3
 
 Refreshes the settings page with Pebble-inspired light and dark styling and

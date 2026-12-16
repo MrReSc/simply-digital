@@ -215,6 +215,11 @@ assert.strictEqual(messages.length, 0);
       assert.strictEqual(messages.length, 0);
     });
 
+// PebbleKit can signal a missing location without passing an error object.
+requestSun();
+requests.at(-1).error();
+assert.strictEqual(messages.length, 0);
+assert.strictEqual(deadlines.size, 0);
 requestSun();
 requests.at(-1).success({coords: {latitude: 91, longitude: 0}});
 assert.strictEqual(messages.length, 0);

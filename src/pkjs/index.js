@@ -378,7 +378,8 @@ function requestSunTimes() {
       }
     }, function(error) {
       if (finishRequest()) {
-        console.log('simply-digital: location unavailable (' + error.code + ')');
+        var detail = error && error.code !== undefined ? ' (' + error.code + ')' : '';
+        console.log('simply-digital: location unavailable' + detail);
       }
     }, {
       enableHighAccuracy: false,
