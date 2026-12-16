@@ -10,6 +10,7 @@ var scriptPath = require.resolve('../src/pkjs/index');
 var script = fs.readFileSync(scriptPath, 'utf8');
 var requireFromWatchface = require('module').createRequire(scriptPath);
 var notificationsPlugin = '00000000-0000-0000-0001-000000000005';
+var bridgeAvailable = true;
 
 function startWatchface(subscribeToSource) {
   var messages = [];
@@ -28,10 +29,13 @@ function startWatchface(subscribeToSource) {
       addEventListener: function(event, handler) { handlers[event] = handler; },
       subscribeToSource: subscribeToSource,
       sendAppMessage: function(payload, acknowledge, fail) {
+        if (!bridgeAvailable) {
+          throw new Error('Pebble bridge unavailable');
+        }
         messages.push({payload: payload, acknowledge: acknowledge, fail: fail});
       }
     }
-  });
+  }, {filename: require('node:url').pathToFileURL(scriptPath).href});
   handlers.ready();
   assert.strictEqual(messages.shift().payload.JS_READY, 1);
   return {
@@ -179,6 +183,17 @@ update(18);
 takeCount(watchface, 18).fail();
 assert.strictEqual(watchface.timers.size, 1);
 watchface.enabled(false);
+assert.strictEqual(watchface.timers.size, 0);
+assert.strictEqual(watchface.messages.length, 0);
+
+watchface.enabled(true);
+bridgeAvailable = false;
+update(19);
+assert.strictEqual(watchface.messages.length, 0);
+bridgeAvailable = true;
+update(20);
+watchface.elapse(2000);
+takeCount(watchface, 20).acknowledge();
 assert.strictEqual(watchface.timers.size, 0);
 assert.strictEqual(watchface.messages.length, 0);
 

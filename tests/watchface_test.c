@@ -1,0 +1,297 @@
+// SPDX-FileCopyrightText: 2026 MrReSc
+// SPDX-License-Identifier: Apache-2.0
+
+// Keep private handlers private. The linker drops the unused watch UI and event loop.
+#define main watchface_main
+#include "../src/c/main.c"
+#undef main
+
+#define CHECK(condition) do { \
+  if (!(condition)) { \
+    puts(__func__); \
+    puts("FAIL " #condition); \
+    exit(1); \
+  } \
+} while (0)
+
+static time_t now;
+static struct tm today = {.tm_year = 130, .tm_mon = 4, .tm_mday = 21};
+static bool quiet;
+static bool connected;
+static bool use_24h = true;
+static GColor background;
+static uint32_t backlight;
+
+time_t time(time_t *out) { return now; }
+time_t time_start_of_today(void) { return 0; }
+struct tm *localtime(const time_t *instant) { return &today; }
+bool clock_is_24h_style(void) { return use_24h; }
+bool quiet_time_is_active(void) { return quiet; }
+bool connection_service_peek_pebble_app_connection(void) { return connected; }
+void window_set_background_color(Window *window, GColor color) { background = color; }
+void light_set_color_rgb888(uint32_t rgb) { backlight = rgb; }
+void light_set_system_color(void) { backlight = UINT32_MAX; }
+void app_log(uint8_t level, const char *file, int line, const char *format, ...) {}
+
+static unsigned redraws;
+static HealthValue pulse;
+static HealthValue steps;
+static bool pulse_available;
+
+void layer_mark_dirty(Layer *layer) { ++redraws; }
+HealthValue health_service_sum_today(HealthMetric metric) {
+  CHECK(metric == HealthMetricStepCount);
+  return steps;
+}
+
+HealthServiceAccessibilityMask health_service_metric_accessible(HealthMetric metric,
+                                                               time_t start, time_t end) {
+  return metric == HealthMetricStepCount || pulse_available ? HealthServiceAccessibilityMaskAvailable : 0;
+}
+
+HealthValue health_service_peek_current_value(HealthMetric metric) {
+  CHECK(pulse_available && metric == HealthMetricHeartRateBPM);
+  return pulse;
+}
+
+static void test_heart_rate(void) {
+  s_canvas_layer = (Layer *)&redraws;
+  pulse = 72;
+  steps = 1234;
+  prv_health_handler(HealthEventSignificantUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "--") && !strcmp(s_steps_buffer, "1234"));
+
+  pulse_available = true;
+  steps = 5678;
+  prv_health_handler(HealthEventHeartRateUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "72") && !strcmp(s_steps_buffer, "1234"));
+  CHECK(redraws == 2);
+  const unsigned before = redraws;
+  prv_health_handler(HealthEventHeartRateUpdate, NULL);
+  CHECK(redraws == before);
+
+  pulse = 108;
+  prv_health_handler(HealthEventMovementUpdate, NULL);
+  CHECK(!strcmp(s_steps_buffer, "5678") && !strcmp(s_heart_buffer, "72"));
+  prv_health_handler(HealthEventHeartRateUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "108"));
+  pulse = 0;
+  prv_health_handler(HealthEventHeartRateUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "--"));
+  pulse = 85;
+  prv_health_handler(HealthEventSignificantUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "85"));
+  pulse_available = false;
+  prv_health_handler(HealthEventHeartRateUpdate, NULL);
+  CHECK(!strcmp(s_heart_buffer, "--"));
+  s_canvas_layer = NULL;
+  puts("PASS Heart rate changes, unavailable data and independent step updates");
+}
+
+static bool dark_at(int hour, int minute) {
+  today.tm_hour = hour;
+  today.tm_min = minute;
+  prv_apply_theme();
+  return background.argb == GColorBlack.argb;
+}
+
+static void test_themes(void) {
+  s_display_settings.options = DISPLAY_QUIET_TIME_THEME;
+  quiet = true;
+  prv_did_focus_handler(true);
+  CHECK(background.argb == GColorBlack.argb);
+  quiet = false;
+  prv_did_focus_handler(true);
+  CHECK(background.argb == GColorWhite.argb);
+
+  s_display_settings.options = DISPLAY_SUNSET_THEME;
+  s_sun_days[0] = (SunDay){20300521, 390, 1230};
+  CHECK(dark_at(6, 29) && !dark_at(6, 30));
+  CHECK(!dark_at(20, 29) && dark_at(20, 30));
+
+  // Daylight can span midnight when the manual location is in a different time zone.
+  s_sun_days[0] = (SunDay){20300521, 1230, 390};
+  CHECK(!dark_at(0, 0) && !dark_at(6, 29) && dark_at(6, 30));
+  CHECK(dark_at(20, 29) && !dark_at(20, 30));
+  s_sun_days[0] = (SunDay){20300521, -1, -1};
+  CHECK(!dark_at(23, 0));
+  s_sun_days[0] = (SunDay){20300520, 390, 1230};
+  CHECK(!dark_at(23, 0));
+  puts("PASS Quiet Time, sunrise and sunset boundaries, missing and stale forecasts");
+}
+
+static void test_clock(void) {
+  s_sun_days[0] = (SunDay){20300521, 5, 725};
+  use_24h = false;
+  today.tm_hour = 0;
+  today.tm_min = 5;
+  prv_update_clock_state(&today);
+  CHECK(!strcmp(s_time_buffer, "1205") && !strcmp(s_ampm_buffer, "AM"));
+  CHECK(!strcmp(s_sunrise_buffer, "12:05") && !strcmp(s_sunset_buffer, "12:05"));
+  today.tm_hour = 12;
+  prv_update_clock_state(&today);
+  CHECK(!strcmp(s_time_buffer, "1205") && !strcmp(s_ampm_buffer, "PM"));
+  use_24h = true;
+  today.tm_hour = 0;
+  prv_update_clock_state(&today);
+  CHECK(!strcmp(s_time_buffer, "0005") && !s_ampm_buffer[0]);
+  CHECK(!strcmp(s_sunrise_buffer, "00:05") && !strcmp(s_sunset_buffer, "12:05"));
+  puts("PASS Midnight, noon and sun time formatting");
+}
+
+static int write_result;
+static unsigned writes;
+static DisplaySettings saved;
+
+int persist_write_data(uint32_t key, const void *data, size_t size) {
+  CHECK(key == PERSIST_KEY_DISPLAY && size == sizeof(saved));
+  ++writes;
+  if (write_result == (int)size) {
+    memcpy(&saved, data, size);
+  }
+  return write_result;
+}
+
+static void test_storage(void) {
+  static Tuple options = {.type = TUPLE_UINT, .length = 4,
+                          .value = {{.uint32 = DISPLAY_DARK_THEME | DISPLAY_HIDE_NOTIFICATIONS |
+                                              BACKLIGHT_ENABLED | 0x123456}}};
+  static Tuple color = {.type = TUPLE_UINT, .length = 4, .value = {{.uint32 = 0x123456}}};
+  s_display_settings = (DisplaySettings){0xABCDEF, 0xABCDEF};
+  s_notification_count = 7;
+  s_notification_setting_pending = false;
+  prv_did_focus_handler(true);
+  color.value->uint32 = 0xABCDEF;
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusInvalid);
+  CHECK(writes == 0);
+  color.value->uint32 = 0x123456;
+  write_result = E_OUT_OF_STORAGE;
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusStorageError);
+  write_result = sizeof(saved) - 1;
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusStorageError);
+  CHECK(s_display_settings.options == 0xABCDEF && s_display_settings.custom_color == 0xABCDEF);
+  CHECK(s_notification_count == 7 && !s_notification_setting_pending);
+  CHECK(background.argb == GColorWhite.argb && backlight == UINT32_MAX);
+
+  write_result = sizeof(saved);
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
+  CHECK(saved.options == options.value->uint32 && saved.custom_color == 0x123456);
+  CHECK(background.argb == GColorBlack.argb && backlight == 0x123456);
+  CHECK(s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE && s_notification_setting_pending);
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
+  CHECK(writes == 3);
+  puts("PASS Settings validation, storage failure, retry and duplicate writes");
+
+  prv_will_focus_handler(false);
+  CHECK(backlight == UINT32_MAX);
+  prv_did_focus_handler(true);
+  CHECK(backlight == 0x123456);
+  puts("PASS System backlight outside the watchface and custom color on return");
+}
+
+// The two unsolicited messages each carry a single byte. Keep the last one for failure callbacks.
+static Tuple outgoing = {.type = TUPLE_UINT, .length = 1, .value = {{.uint8 = 0}}};
+static DictionaryIterator outbox;
+static unsigned sends;
+
+AppMessageResult app_message_outbox_begin(DictionaryIterator **iterator) {
+  *iterator = &outbox;
+  outbox.cursor = NULL;
+  return APP_MSG_OK;
+}
+
+DictionaryResult dict_write_uint8(DictionaryIterator *iterator, uint32_t key, uint8_t value) {
+  CHECK(!iterator->cursor);
+  outgoing.key = key;
+  outgoing.value->uint8 = value;
+  iterator->cursor = &outgoing;
+  return DICT_OK;
+}
+
+DictionaryResult dict_write_uint32(DictionaryIterator *iterator, uint32_t key, uint32_t value) {
+  puts("FAIL Unexpected settings reply during phone synchronisation");
+  exit(1);
+}
+
+Tuple *dict_find(const DictionaryIterator *iterator, uint32_t key) {
+  return iterator->cursor && iterator->cursor->key == key ? iterator->cursor : NULL;
+}
+
+AppMessageResult app_message_outbox_send(void) {
+  CHECK(outbox.cursor);
+  ++sends;
+  return APP_MSG_OK;
+}
+
+static void advance_minutes(int minutes) {
+  now += minutes * 60;
+  today.tm_hour += (today.tm_min + minutes) / 60;
+  today.tm_min = (today.tm_min + minutes) % 60;
+}
+
+static void test_reconnect(void) {
+  s_display_settings.options = 0;
+  s_notification_count = 17;
+  s_notification_setting_pending = false;
+  s_sun_days[0] = (SunDay){20300520, 360, 1200};
+  s_sun_days[1] = (SunDay){20300521, 361, 1201};
+  today.tm_hour = 8;
+  today.tm_min = 0;
+  now = 8 * 3600;
+  connected = false;
+  prv_connection_handler(false);
+  CHECK(s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE);
+  prv_tick_handler(&today, MINUTE_UNIT);
+  CHECK(sends == 0 && !strcmp(s_sunrise_buffer, "06:01"));
+
+  connected = true;
+  prv_connection_handler(true);
+  CHECK(sends == 1 && outgoing.key == MESSAGE_KEY_REQUEST_SUN && outgoing.value->uint8 == 1);
+  prv_outbox_sent(&outbox, NULL);
+  CHECK(sends == 2 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED && outgoing.value->uint8 == 1);
+  prv_outbox_failed(&outbox, APP_MSG_SEND_TIMEOUT, NULL);
+  CHECK(sends == 2);
+  advance_minutes(1);
+  prv_tick_handler(&today, MINUTE_UNIT);
+  CHECK(sends == 3 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
+  prv_outbox_sent(&outbox, NULL);
+
+  // An early reconnect must not turn the first 15 minute retry into an hourly retry.
+  advance_minutes(1);
+  connected = false;
+  prv_connection_handler(false);
+  connected = true;
+  prv_connection_handler(true);
+  CHECK(sends == 4 && outgoing.key == MESSAGE_KEY_REQUEST_SUN);
+  prv_outbox_sent(&outbox, NULL);
+  CHECK(sends == 5 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
+  prv_outbox_sent(&outbox, NULL);
+  for (int minutes = 1; minutes <= 75; ++minutes) {
+    advance_minutes(1);
+    const unsigned before = sends;
+    prv_tick_handler(&today, MINUTE_UNIT);
+    if (minutes == 15 || minutes == 75) {
+      CHECK(sends == before + 1 && outgoing.key == MESSAGE_KEY_REQUEST_SUN);
+      prv_outbox_failed(&outbox, APP_MSG_SEND_TIMEOUT, NULL);
+      CHECK(sends == before + 1);
+    } else {
+      CHECK(sends == before);
+    }
+  }
+
+  s_sun_days[0] = s_sun_days[1];
+  s_display_settings.options = DISPLAY_HIDE_NOTIFICATIONS;
+  advance_minutes(60);
+  prv_connection_handler(true);
+  CHECK(sends == 8 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED && outgoing.value->uint8 == 0);
+  puts("PASS Offline forecast, resync, queued notification setting and sun retry intervals");
+}
+
+int main(void) {
+  test_heart_rate();
+  test_themes();
+  test_clock();
+  test_storage();
+  test_reconnect();
+  return 0;
+}

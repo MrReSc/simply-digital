@@ -9,6 +9,8 @@
   let setting = 0x10D33B08;
   let customColor = 0xFFB000;
   let watchWrites = 0;
+  let storageFull = false;
+  let darkModes = 0;
   let holdWrite = false;
   let pendingReply;
   let rejectLocationRead = true;
@@ -50,17 +52,20 @@
         return;
       }
       const writing = payload.BACKLIGHT_SETTING !== undefined;
+      const rejected = writing && storageFull;
       if (writing) {
         watchWrites++;
+      }
+      if (writing && !rejected) {
         setting = payload.BACKLIGHT_SETTING;
         customColor = payload.BACKLIGHT_CUSTOM_COLOR;
       }
       const reply = {payload: {
         BACKLIGHT_REQUEST_ID: payload.BACKLIGHT_REQUEST_ID,
-        BACKLIGHT_STATUS: 0,
+        BACKLIGHT_STATUS: rejected ? 2 : 0,
         BACKLIGHT_SETTING: setting,
         BACKLIGHT_CUSTOM_COLOR: customColor,
-        DISPLAY_DARK_MODES: 0
+        DISPLAY_DARK_MODES: darkModes
       }};
       const sendReply = () => emit('appmessage', reply);
       if (writing && holdWrite) {
@@ -169,6 +174,29 @@
       pendingReply = null;
       expect(watchApplied(), 'A late reply changed the result');
       passed.push('Offers a retry when a saved setting cannot be confirmed');
+
+      const previousSetting = setting;
+      storageFull = true;
+      change('quiet-theme', true);
+      await until(() => !find('retry').hidden && find('status').textContent.includes('could not save'),
+          'A storage error was not reported');
+      expect(setting === previousSetting && find('quiet-theme').checked, 'The pending selection was lost');
+      storageFull = false;
+      darkModes = 1;
+      find('retry').click();
+      await until(() => watchApplied() && ((setting >> 25) & 3) === 2, 'Retry did not save Quiet Time');
+      expect(find('preview').classList.contains('dark'), 'Active Quiet Time did not darken the preview');
+      passed.push('Preserves the selected theme after a watch storage error and retries it');
+
+      for (const [mode, theme, dark] of [[1, 'sunset', false], [2, 'quiet', false], [2, 'sunset', true]]) {
+        darkModes = mode;
+        const writes = watchWrites;
+        change(theme + '-theme', true);
+        await until(() => watchWrites > writes && watchApplied(), 'Theme did not reach the watch');
+        expect(find('preview').classList.contains('dark') === dark,
+            `Wrong ${theme} preview for watch flags ${mode}`);
+      }
+      passed.push('Distinguishes Quiet Time from sunset in the theme preview');
 
       find('manual-location').click();
       expect(!find('coordinates').hidden && !find('save-location').hidden, 'Manual controls did not appear');

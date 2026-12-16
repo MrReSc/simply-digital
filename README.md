@@ -53,18 +53,32 @@ Output: `build/simply-digital.pbw`. Other Pebble models are not supported.
 
 ## Tests
 
-Run the companion tests with Node.js. Build the PBW before running the
-integration tests. The settings page test uses headless Firefox and a simulated
-Pebble connection. The watch test uses the Emery emulator, Python 3 and Pillow.
+Run the phone tests with Node.js. Build the PBW before running the Python 3
+tests so they use the current SDK configuration, message keys and resources.
 
 ```sh
 node --test tests/*.js
 pebble build
+python3 tests/watchface_test.py
 python3 tests/config_page_test.py
 python3 tests/emery_test.py
 ```
 
-The Emery test saves screenshots and its command log under `build/emery-test-*`.
+The C tests compile the watchface logic with the SDK compiler and run it with
+QEMU user mode (`qemu-arm` or `qemu-arm-static`). Simulated Pebble services
+let the tests exercise clock and theme changes, heart rate readings, storage
+errors and reconnects without waiting for real time to pass.
+
+The settings page test uses headless Firefox and a simulated Pebble connection.
+The Emery integration test requires Pillow and saves screenshots and a command
+log under `build/emery-test-*`.
+
+To measure coverage of the phone code with Node.js 24, run the following
+command. It excludes the bundled SunCalc library, the settings page and C code.
+
+```sh
+node --test --experimental-test-coverage --test-coverage-include='src/pkjs/*.js' tests/*.js
+```
 
 ## Display settings
 

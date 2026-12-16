@@ -4,6 +4,7 @@ var assert = require('assert');
 var fs = require('fs');
 var vm = require('vm');
 var SunTimes = require('../src/pkjs/sun_times');
+var scriptPath = require.resolve('../src/pkjs/index');
 
 var handlers = {};
 var messages = [];
@@ -13,13 +14,14 @@ var storage = new Map();
 var nextTimer = 0;
 var locationAvailable = true;
 var storageAvailable = true;
+var bridgeAvailable = true;
 var latitude = 47.3769;
 var longitude = 8.5417;
 var now = new Date(2026, 2, 28, 23, 50);
 
 function startWatchface() {
   handlers = {};
-  vm.runInNewContext(fs.readFileSync(require.resolve('../src/pkjs/index'), 'utf8'), {
+  vm.runInNewContext(fs.readFileSync(scriptPath, 'utf8'), {
     require: function() { return SunTimes; },
     Date: function() { return new Date(now.getTime()); },
     console: {log: function() {}},
@@ -50,10 +52,13 @@ function startWatchface() {
     Pebble: {
       addEventListener: function(event, handler) { handlers[event] = handler; },
       sendAppMessage: function(payload, acknowledge, fail) {
+        if (!bridgeAvailable) {
+          throw new Error('Pebble bridge unavailable');
+        }
         messages.push({payload: payload, acknowledge: acknowledge, fail: fail});
       }
     }
-  });
+  }, {filename: require('node:url').pathToFileURL(scriptPath).href});
   handlers.ready();
   var ready = messages.shift();
   assert.strictEqual(ready.payload.JS_READY, 1);
@@ -85,6 +90,9 @@ function configure(type, coordinates) {
 
 function takeForecast(coordinates) {
   var message = messages.shift();
+  // Coordinates must stay on the phone, including after a reconnect.
+  assert.deepStrictEqual(Object.keys(message.payload).sort(),
+      ['SUNRISE_MINUTES', 'SUNSET_MINUTES', 'SUN_DATE', 'SUN_FORECAST']);
   var expected = SunTimes.calculate(now, coordinates.latitude, coordinates.longitude);
   assert.strictEqual(message.payload.SUN_DATE, expected.date);
   assert.strictEqual(message.payload.SUNRISE_MINUTES, expected.sunrise);
@@ -206,5 +214,34 @@ assert.strictEqual(messages.length, 0);
       assert.deepStrictEqual(configure('getSunLocation'), {ok: true, coordinates: null});
       assert.strictEqual(messages.length, 0);
     });
+
+requestSun();
+requests.at(-1).success({coords: {latitude: 91, longitude: 0}});
+assert.strictEqual(messages.length, 0);
+assert.strictEqual(deadlines.size, 0);
+requestSun();
+sendPosition(requests.at(-1));
+takeForecast(zurich).acknowledge();
+
+bridgeAvailable = false;
+assert.deepStrictEqual(configure('setSunLocation', auckland), {ok: true, coordinates: auckland});
+assert.strictEqual(deadlines.size, 0);
+bridgeAvailable = true;
+startWatchface();
+var retry = takeForecast(auckland);
+// A failed local write after delivery must not lose the saved manual location.
+storageAvailable = false;
+retry.acknowledge();
+storageAvailable = true;
+startWatchface();
+assert.deepStrictEqual(configure('getSunLocation'), {ok: true, coordinates: auckland});
+takeForecast(auckland).acknowledge();
+startWatchface();
+assert.deepStrictEqual(configure('setSunLocation', auckland), {ok: true, coordinates: auckland});
+assert.strictEqual(messages.length, 0);
+var east = {latitude: auckland.latitude, longitude: auckland.longitude + 1};
+assert.deepStrictEqual(configure('setSunLocation', east), {ok: true, coordinates: east});
+takeForecast(east).acknowledge();
+assert.strictEqual(deadlines.size, 0);
 
 console.log('sun_refresh_test: ok');
