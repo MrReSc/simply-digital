@@ -76,7 +76,7 @@ assert.equal(replies.length, 0);
 watchReply(read.payload.BACKLIGHT_REQUEST_ID, 0xFFB000);
 assert.deepEqual(replies.shift(), {ok: true, setting: 0xFFB000, darkModes: 0, customColor: 0xFFB000});
 
-configure('setBacklight', 0x20000000);
+configure('setBacklight', 0x80000000);
 assert.deepEqual(replies.shift(), {ok: false, error: 'invalid'});
 assert.equal(messages.length, 0);
 

@@ -132,6 +132,9 @@
       background: var(--selected);
     }
     .theme-options input { flex: none; margin: 0; accent-color: var(--accent-strong); }
+    /* Narrow phones move an option to the next row instead of splitting a format. */
+    .theme-options.date-options { grid-template-columns: repeat(auto-fit, minmax(6.75rem, 1fr)); }
+    .date-options label { white-space: nowrap; }
     .toggle input {
       appearance: none;
       display: grid;
@@ -280,9 +283,17 @@
   <div class="preview-header">
     <div class="bezel">
       <div class="preview" id="preview">
-        <img id="notification-preview" src="data:image/png;base64,__WATCHFACE_PREVIEW_PNG__"
+        <img data-layout="notifications" data-format="0" src="data:image/png;base64,__PREVIEW_NOTIFICATIONS_DMY_PNG__"
              width="200" height="228" alt="Simply Digital preview with notification count">
-        <img id="battery-preview" src="data:image/png;base64,__WATCHFACE_BATTERY_PREVIEW_PNG__"
+        <img data-layout="notifications" data-format="1" src="data:image/png;base64,__PREVIEW_NOTIFICATIONS_MDY_PNG__"
+             width="200" height="228" alt="Simply Digital preview with notification count" hidden>
+        <img data-layout="notifications" data-format="2" src="data:image/png;base64,__PREVIEW_NOTIFICATIONS_YMD_PNG__"
+             width="200" height="228" alt="Simply Digital preview with notification count" hidden>
+        <img data-layout="battery" data-format="0" src="data:image/png;base64,__PREVIEW_BATTERY_DMY_PNG__"
+             width="200" height="228" alt="Simply Digital preview with battery percentage" hidden>
+        <img data-layout="battery" data-format="1" src="data:image/png;base64,__PREVIEW_BATTERY_MDY_PNG__"
+             width="200" height="228" alt="Simply Digital preview with battery percentage" hidden>
+        <img data-layout="battery" data-format="2" src="data:image/png;base64,__PREVIEW_BATTERY_YMD_PNG__"
              width="200" height="228" alt="Simply Digital preview with battery percentage" hidden>
       </div>
     </div>
@@ -299,6 +310,14 @@
           <label><input id="sunset-theme" name="theme" type="radio" value="3"> Sunset to sunrise</label>
         </div>
         <p class="setting-description" id="theme-description"></p>
+      </div>
+      <div class="settings-panel theme" role="radiogroup" aria-labelledby="date-format-label">
+        <span id="date-format-label">Date format</span>
+        <div class="theme-options date-options">
+          <label><input id="date-dmy" name="date-format" type="radio" value="0" checked> DD.MM.YY</label>
+          <label><input id="date-mdy" name="date-format" type="radio" value="1"> MM/DD/YY</label>
+          <label><input id="date-ymd" name="date-format" type="radio" value="2"> YY-MM-DD</label>
+        </div>
       </div>
       <label class="settings-panel toggle">
         <span>
@@ -395,6 +414,8 @@
     const THEME_MASK = 3;
     const HIDE_NOTIFICATIONS = 1 << 27;
     const PRESET_SELECTED = 1 << 28;
+    const DATE_FORMAT_SHIFT = 29;
+    const DATE_FORMAT_MASK = 3;
     const DARK_THEME = 1;
     const QUIET_TIME_THEME = 2;
     const SUNSET_THEME = 3;
@@ -427,8 +448,8 @@
     const settings = document.getElementById('settings');
     const colors = document.getElementById('colors');
     const preview = document.getElementById('preview');
-    const notificationPreview = document.getElementById('notification-preview');
-    const batteryPreview = document.getElementById('battery-preview');
+    const dateFormatOptions = [...document.querySelectorAll('input[name="date-format"]')];
+    const previewImages = [...preview.querySelectorAll('img')];
     const customSwatch = document.getElementById('custom-swatch');
     const hex = document.getElementById('hex');
     const hexError = document.getElementById('hex-error');
@@ -479,14 +500,21 @@
       return Number(themeOptions.find(option => option.checked).value);
     }
 
+    function selectedDateFormat() {
+      return Number(dateFormatOptions.find(option => option.checked).value);
+    }
+
     function renderPreview() {
       const theme = selectedTheme();
       const dark = theme === DARK_THEME ||
           (theme === QUIET_TIME_THEME && (darkModes & DARK_DURING_QUIET_TIME) !== 0) ||
           (theme === SUNSET_THEME && (darkModes & DARK_WHILE_SUN_DOWN) !== 0);
       preview.classList.toggle('dark', dark);
-      notificationPreview.hidden = !notifications.checked;
-      batteryPreview.hidden = notifications.checked;
+      const layout = notifications.checked ? 'notifications' : 'battery';
+      const format = String(selectedDateFormat());
+      previewImages.forEach(image => {
+        image.hidden = image.dataset.layout !== layout || image.dataset.format !== format;
+      });
       themeDescription.textContent = themeDescriptions[theme];
     }
 
@@ -642,6 +670,10 @@
       enabled.checked = (reply.setting & ENABLED) !== 0;
       notifications.checked = (reply.setting & HIDE_NOTIFICATIONS) === 0;
       themeOptions[(reply.setting >> THEME_SHIFT) & THEME_MASK].checked = true;
+      const dateFormat = dateFormatOptions[(reply.setting >>> DATE_FORMAT_SHIFT) & DATE_FORMAT_MASK];
+      if (dateFormat) {
+        dateFormat.checked = true;
+      }
       settings.disabled = false;
       renderColor(true);
       showStatus('Connected to watch');
@@ -650,7 +682,7 @@
     function selectedSetting() {
       return (presetColor ?? customColor) | (enabled.checked ? ENABLED : 0) |
           (selectedTheme() << THEME_SHIFT) | (notifications.checked ? 0 : HIDE_NOTIFICATIONS) |
-          (presetColor === null ? 0 : PRESET_SELECTED);
+          (presetColor === null ? 0 : PRESET_SELECTED) | (selectedDateFormat() << DATE_FORMAT_SHIFT);
     }
 
     function settingsApplied() {
@@ -774,7 +806,7 @@
       renderColor(true);
       scheduleSend(0);
     });
-    [enabled, notifications, ...themeOptions].forEach(control => {
+    [enabled, notifications, ...themeOptions, ...dateFormatOptions].forEach(control => {
       control.addEventListener('change', () => {
         renderColor(true);
         scheduleSend(0);

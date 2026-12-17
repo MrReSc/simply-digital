@@ -6,7 +6,8 @@
 (() => {
   const handlers = new Map();
   const emit = (name, data) => (handlers.get(name) || []).forEach(handler => handler(data));
-  let setting = 0x10D33B08;
+  // Start with YY-MM-DD so loading has to restore a non-default date format.
+  let setting = 0x10D33B08 | (2 << 29);
   let customColor = 0xFFB000;
   let watchWrites = 0;
   let storageFull = false;
@@ -110,6 +111,10 @@
     input.dispatchEvent(new Event('input', {bubbles: true}));
   }
 
+  const visiblePreview = () => {
+    const shown = [...find('preview').querySelectorAll('img')].filter(image => !image.hidden);
+    return shown.length === 1 ? shown[0].dataset.layout + '/' + shown[0].dataset.format : 'none';
+  };
   const watchApplied = () => find('status').textContent === 'Applied to watch';
   const locationSaved = () => find('location-status').textContent.startsWith('Saved on phone.');
 
@@ -124,7 +129,8 @@
           'Location and connection status are in the wrong order');
       expect(find('status').textContent === 'Connected to watch', 'Connection status was not displayed');
       expect(find('light-theme').checked && find('notifications').checked, 'Stored settings were not shown');
-      expect(!find('notification-preview').hidden && find('battery-preview').hidden, 'Wrong preview at startup');
+      expect(find('date-ymd').checked, 'Stored date format was not shown');
+      expect(visiblePreview() === 'notifications/2', 'Wrong preview at startup');
       await until(() => find('save-location').textContent === 'Try again', 'Failed location read could not be retried');
       find('save-location').click();
       await until(() => !find('location-fields').disabled, 'Location read did not recover');
@@ -160,7 +166,8 @@
       pendingReply();
       pendingReply = null;
       await until(() => watchApplied() && (setting & (1 << 27)) !== 0, 'Edit made during a write was lost');
-      expect(find('preview').classList.contains('dark') && !find('battery-preview').hidden, 'Preview did not follow new settings');
+      expect(find('preview').classList.contains('dark') && visiblePreview() === 'battery/2',
+          'Preview did not follow new settings');
       passed.push('Applies the latest edits when a previous write is awaiting its reply');
 
       holdWrite = true;
@@ -197,6 +204,13 @@
             `Wrong ${theme} preview for watch flags ${mode}`);
       }
       passed.push('Distinguishes Quiet Time from sunset in the theme preview');
+
+      for (const [id, format] of [['date-mdy', 1], ['date-dmy', 0]]) {
+        change(id, true);
+        expect(visiblePreview() === 'notifications/' + format, `Preview did not show date format ${format}`);
+        await until(() => watchApplied() && (setting >>> 29) === format, `Date format ${format} was not applied`);
+      }
+      passed.push('Applies the date format and shows it in the preview');
 
       find('manual-location').click();
       expect(!find('coordinates').hidden && !find('save-location').hidden, 'Manual controls did not appear');

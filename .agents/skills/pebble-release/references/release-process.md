@@ -78,9 +78,17 @@ than relying on persisted state. Send sun values with message keys `10002`,
 `10003`, and `10004` to application UUID
 `cb6e0725-1a55-40fe-b12c-91047312f57f`.
 
-On Emery, inject the `72 bpm` reading several times about one second apart,
-after any clock adjustment. A single raw reading may not yet be exposed through
-`HealthMetricHeartRateBPM`. Screenshot capture can also return a transitional
+On Emery, `pebble emu-heart-rate 72` only sets the pulse of the simulated PPG
+sensor, and the value stays set. The firmware measures only while the heart
+rate sensor runs. The emulator has no Health app that keeps it on, so the
+reading arrives with the next periodic window of the activity service, every
+10 minutes of emulator uptime for up to 60 seconds. A freshly booted emulator
+shows `--` for its first 10 minutes, and repeated injections do not help.
+Inject the value once, then poll screenshots of the BPM field until `72`
+appears, which takes up to about 11 minutes. The reading stays valid for 15
+minutes, so capture all stills in that time. Clock changes with
+`emu-set-time` do not move the window because it follows uptime. Screenshot
+capture can also return a transitional
 frame immediately after a redraw; capture again and keep only a visually
 complete frame.
 
@@ -130,12 +138,22 @@ magick -delay 125 -loop 0 "$gallery"/emery_0[1-4]*.png \
 
 ### Settings previews and banner
 
-Use the unlit Light notification capture for
-`resources/images/settings_preview_notifications.png`. Capture Light again
-with the battery percentage enabled, using `0x08FFB000` for key `10008`, and
-save it as `resources/images/settings_preview_battery.png`. Build again so
-`wscript` embeds both files in the bundle's `config.html`. Check that the two
-embedded PNGs match the project files.
+The settings page shows one unlit Light preview per layout and date format.
+Capture them in a single emulator session, within one minute after setting
+the clock, so the time and date match. Bits 29 and 30 of key `10008` select
+the date format.
+
+| File | Display setting `10008` |
+| --- | --- |
+| `resources/images/settings_preview_notifications_dmy.png` | `0x00FFB000` |
+| `resources/images/settings_preview_notifications_mdy.png` | `0x20FFB000` |
+| `resources/images/settings_preview_notifications_ymd.png` | `0x40FFB000` |
+| `resources/images/settings_preview_battery_dmy.png` | `0x08FFB000` |
+| `resources/images/settings_preview_battery_mdy.png` | `0x28FFB000` |
+| `resources/images/settings_preview_battery_ymd.png` | `0x48FFB000` |
+
+Build again so `wscript` embeds all six files in the bundle's `config.html`.
+Check that the embedded PNGs match the project files.
 
 If the banner shows the changed layout, refresh `store-assets/emery_banner.png`
 with the new watchface capture. The banner is `720 × 320` and represents the

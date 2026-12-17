@@ -3,8 +3,6 @@
 
 #include <pebble.h>
 
-#include <ctype.h>
-#include <locale.h>
 #include <string.h>
 
 #define OUTER_MARGIN 4
@@ -15,6 +13,13 @@
 #define CELL_GAP 12
 #define ICON_SIZE 12
 #define DATE_VALUE_X_OFFSET (ICON_SIZE + 5)
+// Gothic 24 Bold digits occupy these rows below the text origin.
+#define DATE_INK_TOP 10
+#define DATE_INK_HEIGHT 14
+#define DATE_SLASH_WIDTH 4
+#define DATE_DASH_WIDTH 4
+// A dot needs less room than the drawn separators, so each one widens its gap.
+#define DATE_SEPARATOR_EXTRA 1
 #define PIXEL_GLYPH_WIDTH 5
 #define PIXEL_GLYPH_HEIGHT 7
 #define PIXEL_GLYPH_PITCH 6
@@ -48,10 +53,13 @@
 #define DISPLAY_THEME_MASK (3u << 25)
 #define DISPLAY_HIDE_NOTIFICATIONS (1u << 27)
 #define BACKLIGHT_PRESET_SELECTED (1u << 28)
+#define DISPLAY_DATE_FORMAT_SHIFT 29
+#define DISPLAY_DATE_FORMAT_MASK (3u << DISPLAY_DATE_FORMAT_SHIFT)
 #define BACKLIGHT_AMBER_PRESET 0xD33B08u
 #define BACKLIGHT_DEFAULT_CUSTOM_COLOR 0xFFB000u
-#define DISPLAY_SETTINGS_MASK (BACKLIGHT_PRESET_SELECTED | DISPLAY_HIDE_NOTIFICATIONS | \
-                               DISPLAY_THEME_MASK | BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
+#define DISPLAY_SETTINGS_MASK (DISPLAY_DATE_FORMAT_MASK | BACKLIGHT_PRESET_SELECTED | \
+                               DISPLAY_HIDE_NOTIFICATIONS | DISPLAY_THEME_MASK | \
+                               BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)
 #define DARK_DURING_QUIET_TIME (1u << 0)
 #define DARK_WHILE_SUN_DOWN (1u << 1)
 
@@ -63,6 +71,7 @@
 #define PERSIST_KEY_LEGACY_NOTIFICATION_CACHE 7
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
+#define SUN_RECONNECT_MIN_SECONDS (5 * 60)
 #define SUN_FORECAST_DAYS 7
 #define SUN_DAY_BYTES 8
 
@@ -79,6 +88,13 @@ typedef struct {
   int16_t sunrise;
   int16_t sunset;
 } SunDay;
+
+typedef enum {
+  DateFormatDayMonthYear,
+  DateFormatMonthDayYear,
+  DateFormatYearMonthDay,
+  DateFormatCount
+} DateFormat;
 
 typedef enum {
   BacklightStatusOk,
@@ -101,7 +117,7 @@ static GColor s_foreground_color;
 static GColor s_background_color;
 
 static char s_time_buffer[5] = "0000";
-static char s_weekday_buffer[12] = "";
+static const char *s_weekday = "";
 static char s_date_buffer[10] = "--.--.--";
 static char s_ampm_buffer[8] = "";
 static char s_steps_buffer[12] = "--";
@@ -146,15 +162,6 @@ static void prv_update_notification_count(int32_t count) {
 static int32_t prv_date_code(const struct tm *local_time) {
   return (local_time->tm_year + 1900) * 10000 +
       (local_time->tm_mon + 1) * 100 + local_time->tm_mday;
-}
-
-static void prv_uppercase_ascii(char *text) {
-  for (size_t i = 0; text[i] != '\0'; ++i) {
-    const unsigned char value = (unsigned char)text[i];
-    if (value < 128) {
-      text[i] = (char)toupper(value);
-    }
-  }
 }
 
 static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
@@ -211,11 +218,15 @@ static void prv_update_clock_state(const struct tm *local_time) {
 
   snprintf(s_time_buffer, sizeof(s_time_buffer), "%02d%02d", hour,
            local_time->tm_min);
-  if (strftime(s_weekday_buffer, sizeof(s_weekday_buffer), "%a", local_time) == 0) {
-    s_weekday_buffer[0] = '\0';
-  }
-  prv_uppercase_ascii(s_weekday_buffer);
-  if (strftime(s_date_buffer, sizeof(s_date_buffer), "%d.%m.%y", local_time) == 0) {
+  // The pixel font has no accented letters, so localized names would lose glyphs.
+  static const char *const weekdays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  s_weekday = local_time->tm_wday >= 0 && local_time->tm_wday < (int)ARRAY_LENGTH(weekdays) ?
+      weekdays[local_time->tm_wday] : "";
+  static const char *const date_formats[DateFormatCount] = {"%d.%m.%y", "%m/%d/%y", "%y-%m-%d"};
+  const uint32_t date_format = (s_display_settings.options & DISPLAY_DATE_FORMAT_MASK) >>
+      DISPLAY_DATE_FORMAT_SHIFT;
+  if (date_format >= DateFormatCount ||
+      strftime(s_date_buffer, sizeof(s_date_buffer), date_formats[date_format], local_time) == 0) {
     snprintf(s_date_buffer, sizeof(s_date_buffer), "--.--.--");
   }
   s_current_date = prv_date_code(local_time);
@@ -244,6 +255,9 @@ static bool prv_update_health_state(bool update_steps, bool update_heart) {
   }
 
   if (update_heart) {
+    // The SDK filters this metric to readings at most 15 minutes old. When the
+    // sensor is off or the watch is not worn, the minute tick therefore falls
+    // back to dashes without tracking sample age here.
     const HealthServiceAccessibilityMask heart_access =
         health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
     if ((heart_access & HealthServiceAccessibilityMaskAvailable) != 0) {
@@ -511,6 +525,69 @@ static void prv_draw_calendar_icon(GContext *ctx, GPoint origin) {
                      0, GCornerNone);
 }
 
+// The origin is the first column after the preceding digit's ink.
+static void prv_draw_date_separator(GContext *ctx, char separator, GPoint origin) {
+  const int left = origin.x + 1;
+  const int top = origin.y + DATE_INK_TOP;
+  switch (separator) {
+    case '/':
+      // A two pixel stroke keeps the slash as heavy as the bold digits. Dividing
+      // by the full height gives every step a similar number of rows, so no
+      // single pixel sticks out at the top.
+      for (int row = 0; row < DATE_INK_HEIGHT; ++row) {
+        const int x = (DATE_INK_HEIGHT - 1 - row) * (DATE_SLASH_WIDTH - 1) / DATE_INK_HEIGHT;
+        graphics_fill_rect(ctx, GRect(left + x, top + row, 2, 1), 0, GCornerNone);
+      }
+      break;
+    case '-':
+      graphics_fill_rect(ctx, GRect(left, top + DATE_INK_HEIGHT / 2 - 1, DATE_DASH_WIDTH, 2),
+                         0, GCornerNone);
+      break;
+  }
+}
+
+static int prv_header_text_width(const char *text, size_t length) {
+  char prefix[sizeof(s_date_buffer)];
+  const size_t count = length < sizeof(prefix) - 1 ? length : sizeof(prefix) - 1;
+  memcpy(prefix, text, count);
+  prefix[count] = '\0';
+  return graphics_text_layout_get_content_size(prefix, s_header_font,
+                                               GRect(0, 0, 200, STATUS_HEIGHT),
+                                               GTextOverflowModeFill, GTextAlignmentLeft).w;
+}
+
+// Gothic draws slashes and dashes much wider than dots. Every format therefore
+// keeps the digit positions of the dotted date and only draws its own
+// separator shape in the space a dot would take.
+static void prv_draw_date(GContext *ctx, GRect box) {
+  graphics_context_set_text_color(ctx, s_foreground_color);
+  graphics_context_set_fill_color(ctx, s_foreground_color);
+  const char separator = s_date_buffer[2];
+  if (separator == '.' || strlen(s_date_buffer) != 8) {
+    graphics_draw_text(ctx, s_date_buffer, s_header_font, box,
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    return;
+  }
+  char dotted[sizeof(s_date_buffer)];
+  memcpy(dotted, s_date_buffer, sizeof(dotted));
+  dotted[2] = '.';
+  dotted[5] = '.';
+  int previous_end = 0;
+  for (size_t index = 0; index < 8; index += 3) {
+    const char pair[] = {dotted[index], dotted[index + 1], '\0'};
+    const int shift = (int)(index / 3) * DATE_SEPARATOR_EXTRA;
+    const int end = prv_header_text_width(dotted, index + 2) + shift;
+    const int start = end - prv_header_text_width(pair, 2);
+    graphics_draw_text(ctx, pair, s_header_font,
+                       GRect(box.origin.x + start, box.origin.y, box.size.w - start, box.size.h),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (index > 0) {
+      prv_draw_date_separator(ctx, separator, GPoint(box.origin.x + previous_end, box.origin.y));
+    }
+    previous_end = end;
+  }
+}
+
 static void prv_draw_header(GContext *ctx, int width) {
   const GRect header_cell = GRect(CONTENT_MARGIN, OUTER_MARGIN + 1,
                                   width - 2 * CONTENT_MARGIN, STATUS_HEIGHT);
@@ -520,15 +597,12 @@ static void prv_draw_header(GContext *ctx, int width) {
   } else {
     prv_draw_header_notifications(ctx, header_cell, date_x);
   }
-  prv_draw_pixel_text(ctx, s_weekday_buffer,
+  prv_draw_pixel_text(ctx, s_weekday,
                       GPoint(date_x, header_cell.origin.y + LABEL_Y), s_foreground_color);
   prv_draw_calendar_icon(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y));
-  graphics_context_set_text_color(ctx, s_foreground_color);
   const int value_x = date_x + DATE_VALUE_X_OFFSET;
-  graphics_draw_text(ctx, s_date_buffer, s_header_font,
-                     GRect(value_x, header_cell.origin.y + VALUE_Y,
-                           width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT),
-                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  prv_draw_date(ctx, GRect(value_x, header_cell.origin.y + VALUE_Y,
+                           width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT));
 }
 
 static void prv_draw_time(GContext *ctx, GRect area) {
@@ -752,6 +826,8 @@ static bool prv_is_sun_value_tuple(const Tuple *tuple) {
 
 static bool prv_valid_display_settings(DisplaySettings settings) {
   return settings.options <= DISPLAY_SETTINGS_MASK &&
+      (settings.options & DISPLAY_DATE_FORMAT_MASK) <
+          ((uint32_t)DateFormatCount << DISPLAY_DATE_FORMAT_SHIFT) &&
       settings.custom_color <= BACKLIGHT_COLOR_MASK &&
       ((settings.options & BACKLIGHT_PRESET_SELECTED) ||
        (settings.options & BACKLIGHT_COLOR_MASK) == settings.custom_color);
@@ -789,6 +865,14 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
   if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
     prv_apply_backlight();
   }
+  if (changes & DISPLAY_DATE_FORMAT_MASK) {
+    const time_t now = time(NULL);
+    const struct tm *local_time = localtime(&now);
+    if (local_time) {
+      prv_update_clock_state(local_time);
+    }
+    prv_mark_dirty();
+  }
   return BacklightStatusOk;
 }
 
@@ -803,16 +887,27 @@ static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tup
   prv_send_display_state();
 }
 
-static void prv_request_sun_times(bool retry_now) {
+typedef enum {
+  SunRequestTick,
+  SunRequestReconnect,
+  SunRequestJsReady
+} SunRequestReason;
+
+static void prv_request_sun_times(SunRequestReason reason) {
   if (s_outbox_busy || s_current_date == 0 ||
       s_sun_days[0].date == s_current_date ||
-      (!retry_now && !connection_service_peek_pebble_app_connection())) {
+      (reason == SunRequestTick && !connection_service_peek_pebble_app_connection())) {
     return;
   }
   const time_t now = time(NULL);
   const bool first_today = s_last_sun_request_date != s_current_date;
   const time_t elapsed = now - s_last_sun_request_time;
-  if (!retry_now && !first_today && elapsed >= 0 && elapsed < s_sun_retry_delay) {
+  // A freshly started phone script has missed any earlier request. Reconnects
+  // still wait a little, because an unstable Bluetooth link would otherwise
+  // start a location lookup on the phone after every reconnect.
+  const time_t min_delay = reason == SunRequestJsReady ? 0 :
+      reason == SunRequestReconnect ? SUN_RECONNECT_MIN_SECONDS : s_sun_retry_delay;
+  if (!first_today && elapsed >= 0 && elapsed < min_delay) {
     return;
   }
   // Reconnects can trigger an early attempt without consuming the first retry.
@@ -839,15 +934,15 @@ static void prv_request_sun_times(bool retry_now) {
   }
 }
 
-static void prv_sync_with_phone(void) {
-  prv_request_sun_times(true);
+static void prv_sync_with_phone(SunRequestReason reason) {
+  prv_request_sun_times(reason);
   s_notification_setting_pending = true;
   prv_send_display_state();
 }
 
 static void prv_connection_handler(bool connected) {
   if (connected) {
-    prv_sync_with_phone();
+    prv_sync_with_phone(SunRequestReconnect);
   } else {
     s_backlight_reply_id = 0;
     prv_update_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
@@ -859,7 +954,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_apply_theme();
   prv_update_health_state(true, true);
   prv_mark_dirty();
-  prv_request_sun_times(false);
+  prv_request_sun_times(SunRequestTick);
   if (s_notification_setting_pending && connection_service_peek_pebble_app_connection()) {
     prv_send_display_state();
   }
@@ -886,7 +981,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     prv_handle_backlight_request(iterator, backlight_request);
   }
   if (dict_find(iterator, MESSAGE_KEY_JS_READY)) {
-    prv_sync_with_phone();
+    prv_sync_with_phone(SunRequestJsReady);
   }
   const Tuple *count = dict_find(iterator, MESSAGE_KEY_NOTIFICATION_COUNT);
   if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) &&
@@ -1047,6 +1142,8 @@ static void prv_area_will_change(GRect final_area, void *context) {
   }
 }
 
+// Timeline Peek covers the lower rows on purpose. Moving them would break the
+// fixed grid, so only the backlight tint yields to the system overlay.
 static void prv_area_did_change(void *context) {
   Layer *root = window_get_root_layer(s_main_window);
   GRect bounds = layer_get_bounds(root);
@@ -1072,7 +1169,6 @@ static void prv_load_display_settings(void) {
 }
 
 static void prv_init(void) {
-  setlocale(LC_ALL, "");
   prv_load_persisted_sun();
   prv_load_display_settings();
   // Upgrades from the cached-count build can still have a saved notification count.

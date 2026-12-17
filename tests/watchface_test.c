@@ -137,6 +137,27 @@ static void test_clock(void) {
   CHECK(!strcmp(s_time_buffer, "0005") && !s_ampm_buffer[0]);
   CHECK(!strcmp(s_sunrise_buffer, "00:05") && !strcmp(s_sunset_buffer, "12:05"));
   puts("PASS Midnight, noon and sun time formatting");
+
+  static const char *const weekdays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+  for (int day = 0; day < 7; ++day) {
+    today.tm_wday = day;
+    prv_update_clock_state(&today);
+    CHECK(!strcmp(s_weekday, weekdays[day]));
+  }
+  today.tm_wday = 7;
+  prv_update_clock_state(&today);
+  CHECK(!strcmp(s_weekday, ""));
+  today.tm_wday = 2;
+
+  static const char *const dates[] = {"21.05.30", "05/21/30", "30-05-21"};
+  for (uint32_t format = 0; format < ARRAY_LENGTH(dates); ++format) {
+    s_display_settings.options = format << DISPLAY_DATE_FORMAT_SHIFT;
+    prv_update_clock_state(&today);
+    CHECK(!strcmp(s_date_buffer, dates[format]));
+  }
+  s_display_settings.options = 0;
+  prv_update_clock_state(&today);
+  puts("PASS English weekdays and date formats");
 }
 
 static int write_result;
@@ -180,6 +201,15 @@ static void test_storage(void) {
   CHECK(s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE && s_notification_setting_pending);
   CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
   CHECK(writes == 3);
+
+  // A changed date format must be visible at once, not only after the next minute.
+  options.value->uint32 |= 3u << DISPLAY_DATE_FORMAT_SHIFT;
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusInvalid);
+  options.value->uint32 &= ~DISPLAY_DATE_FORMAT_MASK;
+  options.value->uint32 |= (uint32_t)DateFormatMonthDayYear << DISPLAY_DATE_FORMAT_SHIFT;
+  CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
+  CHECK(writes == 4 && saved.options == options.value->uint32);
+  CHECK(!strcmp(s_date_buffer, "05/21/30"));
   puts("PASS Settings validation, storage failure, retry and duplicate writes");
 
   prv_will_focus_handler(false);
@@ -256,15 +286,24 @@ static void test_reconnect(void) {
   CHECK(sends == 3 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
   prv_outbox_sent(&outbox, NULL);
 
-  // An early reconnect must not turn the first 15 minute retry into an hourly retry.
+  // A reconnect shortly after a request must not start another location lookup.
   advance_minutes(1);
   connected = false;
   prv_connection_handler(false);
   connected = true;
   prv_connection_handler(true);
-  CHECK(sends == 4 && outgoing.key == MESSAGE_KEY_REQUEST_SUN);
+  CHECK(sends == 4 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
   prv_outbox_sent(&outbox, NULL);
-  CHECK(sends == 5 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
+
+  // An early reconnect must not turn the first 15 minute retry into an hourly retry.
+  advance_minutes(3);
+  connected = false;
+  prv_connection_handler(false);
+  connected = true;
+  prv_connection_handler(true);
+  CHECK(sends == 5 && outgoing.key == MESSAGE_KEY_REQUEST_SUN);
+  prv_outbox_sent(&outbox, NULL);
+  CHECK(sends == 6 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED);
   prv_outbox_sent(&outbox, NULL);
   for (int minutes = 1; minutes <= 75; ++minutes) {
     advance_minutes(1);
@@ -283,7 +322,7 @@ static void test_reconnect(void) {
   s_display_settings.options = DISPLAY_HIDE_NOTIFICATIONS;
   advance_minutes(60);
   prv_connection_handler(true);
-  CHECK(sends == 8 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED && outgoing.value->uint8 == 0);
+  CHECK(sends == 9 && outgoing.key == MESSAGE_KEY_NOTIFICATION_ENABLED && outgoing.value->uint8 == 0);
   puts("PASS Offline forecast, resync, queued notification setting and sun retry intervals");
 }
 

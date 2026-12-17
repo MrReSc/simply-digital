@@ -9,8 +9,8 @@ Dark capture uses Retro Amber (`#FB8B00`). See the
 for the emulator settings.
 
 The Emery captures use simulated notification counts, Health values, battery
-levels and sun times. The light versions with and without the notification
-count are also packaged as the two previews in the settings page.
+levels and sun times. The settings page embeds six light previews, one for
+each date format with and without the notification count.
 
 The [720 × 320 banner](emery_banner.png) uses the light capture with the
 notification count. Manage it in the Pebble Developer Dashboard. The square

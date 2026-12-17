@@ -18,7 +18,7 @@ BUILD = ROOT / 'build'
 def main():
     with ZipFile(BUILD / 'simply-digital.pbw') as bundle:
         settings = bundle.read('config.html')
-        assert settings.count(b'src="data:image/png;base64,') == 2, 'Offline previews are missing'
+        assert settings.count(b'src="data:image/png;base64,') == 6, 'Offline previews are missing'
         scripts = b'<script src="/checks.js"></script><script src="/pebble-js-app.js"></script>'
         pages = {
             '/': ('text/html; charset=utf-8', settings.replace(b'<script>', scripts + b'<script>', 1)),

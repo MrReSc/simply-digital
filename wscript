@@ -19,11 +19,13 @@ def finish_distribution_bundle(ctx):
         'LICENSES/SunCalc-BSD-2-Clause.txt',
     ]
     files = {path: ctx.path.find_node(path).read('rb') for path in paths}
-    # Embed both previews so the bundled settings page works offline.
+    # Embed every layout and date format preview so the settings page works offline.
     config = ctx.path.find_node('config.html').read('rb')
     previews = {
-        b'__WATCHFACE_PREVIEW_PNG__': 'resources/images/settings_preview_notifications.png',
-        b'__WATCHFACE_BATTERY_PREVIEW_PNG__': 'resources/images/settings_preview_battery.png',
+        '__PREVIEW_{}_{}_PNG__'.format(layout.upper(), date_format.upper()).encode():
+            'resources/images/settings_preview_{}_{}.png'.format(layout, date_format)
+        for layout in ('notifications', 'battery')
+        for date_format in ('dmy', 'mdy', 'ymd')
     }
     for placeholder, path in previews.items():
         preview = ctx.path.find_node(path).read('rb')

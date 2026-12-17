@@ -9,10 +9,10 @@ a large seven-segment clock, compact status rows and a rounded LCD-style frame.
 
 This watchface was developed with the assistance of coding AI.
 
-- Automatic 12/24-hour time and localized weekday.
+- Automatic 12/24-hour time and English weekday.
 - Light and dark themes, with automatic switching during Quiet Time or at sunrise and sunset.
 - Optional custom RGB backlight color for Simply Digital.
-- Date with two-digit year and a graphical battery indicator.
+- Date as DD.MM.YY, MM/DD/YY or YY-MM-DD and a graphical battery indicator.
 - Optional Android notification count.
 - Pebble Health steps and current heart rate when available.
 - Sunrise and sunset calculated locally on the paired phone with SunCalc 1.9.0.
@@ -27,7 +27,14 @@ The 5 × 7 pixel labels and weekday, together with the reversed
 The three 32 px status rows use a shared two-column grid. The weekday labels
 the top-right date cell, with a calendar icon beside the numeric date. With
 the notification count enabled, the battery icon sits opposite the time-format
-indicator and turns red below 20% charge.
+indicator and turns red below 20% charge. The weekday always uses English
+abbreviations, because the pixel font has no accented letters. The date digits
+keep the same positions in every format, and slashes and dashes are drawn as
+pixel shapes so that they fit the narrow cell.
+
+Timeline Peek covers the lower status rows. This is intentional: the layout
+keeps its fixed grid instead of shrinking, and only the custom backlight tint
+gives way to the system color while the overlay is visible.
 
 ## Watchface previews
 
@@ -87,6 +94,9 @@ connected and showing Simply Digital. Under Theme, choose Light, Dark, Quiet
 Time, or Sunset to sunrise. Light is the default. Quiet Time uses the dark
 theme while Pebble Quiet Time is active. Sunset to sunrise uses the local sun
 times and displays the light theme when those times are unavailable.
+
+Under Date format, choose DD.MM.YY, MM/DD/YY or YY-MM-DD. DD.MM.YY is the
+default.
 
 Turn off Show notification count to display the battery icon and percentage
 next to the date. This layout also works on iPhone.
