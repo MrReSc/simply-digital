@@ -17,6 +17,13 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.6.0
+
+Choose the date format in the settings: DD.MM.YY, MM/DD/YY or YY-MM-DD. The
+settings preview shows the selected format. The weekday is always shown as an
+English abbreviation. A reconnect requests new sun times at most every five
+minutes.
+
 ## Release notes for 1.5.0
 
 Set a manual location for sunrise and sunset without granting location access.
