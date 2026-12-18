@@ -9,6 +9,7 @@
 #include "../src/c/main.c"
 #include "../src/c/phone.c"
 #include "../src/c/pixel_font.c"
+#include "../src/c/render.c"
 #include "../src/c/settings.c"
 #include "../src/c/sun.c"
 #include "../src/c/time_util.c"

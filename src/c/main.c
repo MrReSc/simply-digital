@@ -1,315 +1,34 @@
 // SPDX-FileCopyrightText: 2026 MrReSc
 // SPDX-License-Identifier: Apache-2.0
 
-#include <pebble.h>
+// Wires the watch services to the modules and decides what follows from each
+// event, so the modules themselves stay independent of each other.
 
-#include <string.h>
+#include <pebble.h>
 
 #include "appearance.h"
 #include "face_state.h"
-#include "icons.h"
-#include "layout.h"
 #include "persist_keys.h"
 #include "phone.h"
-#include "pixel_font.h"
 #include "protocol.h"
+#include "render.h"
 #include "settings.h"
 #include "sun.h"
 #include "time_util.h"
 
-
 static Window *s_main_window;
-static Layer *s_canvas_layer;
-static GFont s_time_font;
-static GFont s_header_font;
-static GFont s_info_font;
-static GFont s_info_font_large;
-
-
 static bool s_health_subscribed;
-
-static void prv_mark_dirty(void) {
-  if (s_canvas_layer) {
-    layer_mark_dirty(s_canvas_layer);
-  }
-}
 
 static void prv_update_notification_count(int32_t count) {
   if (face_state_set_notification_count(count) && !settings_notifications_hidden()) {
-    prv_mark_dirty();
+    render_mark_dirty();
   }
 }
 
 static void prv_apply_theme(void) {
   if (appearance_apply_theme()) {
-    prv_mark_dirty();
+    render_mark_dirty();
   }
-}
-
-static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
-                               const char *label, const char *value) {
-  const int value_width = cell.size.w - INFO_VALUE_X_OFFSET;
-  GFont font = s_info_font_large;
-  const GSize large_text_size = graphics_text_layout_get_content_size(
-      value, font, GRect(0, 0, 200, cell.size.h),
-      GTextOverflowModeFill, GTextAlignmentLeft);
-  if (large_text_size.w > value_width) {
-    font = s_info_font;
-  }
-  pixel_text_draw(ctx, label, GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
-                      appearance_foreground());
-  // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
-  // the visible baseline of the adjacent status value.
-  const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + ICON_Y);
-  icon_draw_info(ctx, icon, icon_origin, appearance_foreground(), appearance_background());
-  graphics_context_set_text_color(ctx, appearance_foreground());
-  graphics_draw_text(ctx, value, font,
-                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
-                           cell.origin.y + VALUE_Y, value_width,
-                           cell.size.h - VALUE_Y),
-                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-}
-
-static void prv_draw_header_notifications(GContext *ctx, GRect cell, int date_x) {
-  char count[5] = "--";
-  if (face_state()->notification_count != NOTIFICATION_COUNT_UNAVAILABLE) {
-    const uint8_t notification_count = (uint8_t)face_state()->notification_count;
-    snprintf(count, sizeof(count), "%u%s", (unsigned int)notification_count,
-             notification_count == NOTIFICATION_COUNT_LIMIT ? "+" : "");
-  }
-  cell.size.w = date_x - cell.origin.x - CELL_GAP;
-  prv_draw_info_cell(ctx, cell, InfoIconNotification, "MSG", count);
-}
-
-static void prv_draw_header_battery(GContext *ctx, GRect cell) {
-  char percent[5];
-  snprintf(percent, sizeof(percent), "%u%%", (unsigned int)face_state()->battery_percent);
-  const GSize text_size = graphics_text_layout_get_content_size(
-      percent, s_header_font, GRect(0, 0, 70, cell.size.h),
-      GTextOverflowModeFill, GTextAlignmentLeft);
-  pixel_text_draw(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
-                      appearance_foreground());
-  icon_draw_battery(ctx, GRect(cell.origin.x, cell.origin.y + ICON_Y + 1, 16, 10),
-                    face_state()->battery_percent, appearance_foreground());
-  graphics_context_set_text_color(ctx, appearance_foreground());
-  graphics_draw_text(ctx, percent, s_header_font,
-                     GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + VALUE_Y,
-                           text_size.w + 2, text_size.h + 2),
-                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-}
-
-// The origin is the first column after the preceding digit's ink.
-static void prv_draw_date_separator(GContext *ctx, char separator, GPoint origin) {
-  const int left = origin.x + 1;
-  const int top = origin.y + DATE_INK_TOP;
-  switch (separator) {
-    case '/':
-      // A two pixel stroke keeps the slash as heavy as the bold digits. Dividing
-      // by the full height gives every step a similar number of rows, so no
-      // single pixel sticks out at the top.
-      for (int row = 0; row < DATE_INK_HEIGHT; ++row) {
-        const int x = (DATE_INK_HEIGHT - 1 - row) * (DATE_SLASH_WIDTH - 1) / DATE_INK_HEIGHT;
-        graphics_fill_rect(ctx, GRect(left + x, top + row, 2, 1), 0, GCornerNone);
-      }
-      break;
-    case '-':
-      graphics_fill_rect(ctx, GRect(left, top + DATE_INK_HEIGHT / 2 - 1, DATE_DASH_WIDTH, 2),
-                         0, GCornerNone);
-      break;
-  }
-}
-
-static int prv_header_text_width(const char *text, size_t length) {
-  char prefix[sizeof(face_state()->date)];
-  const size_t count = length < sizeof(prefix) - 1 ? length : sizeof(prefix) - 1;
-  memcpy(prefix, text, count);
-  prefix[count] = '\0';
-  return graphics_text_layout_get_content_size(prefix, s_header_font,
-                                               GRect(0, 0, 200, STATUS_HEIGHT),
-                                               GTextOverflowModeFill, GTextAlignmentLeft).w;
-}
-
-// Gothic draws slashes and dashes much wider than dots. Every format therefore
-// keeps the digit positions of the dotted date and only draws its own
-// separator shape in the space a dot would take.
-static void prv_draw_date(GContext *ctx, GRect box) {
-  graphics_context_set_text_color(ctx, appearance_foreground());
-  graphics_context_set_fill_color(ctx, appearance_foreground());
-  const char separator = face_state()->date[2];
-  if (separator == '.' || strlen(face_state()->date) != 8) {
-    graphics_draw_text(ctx, face_state()->date, s_header_font, box,
-                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-    return;
-  }
-  char dotted[sizeof(face_state()->date)];
-  memcpy(dotted, face_state()->date, sizeof(dotted));
-  dotted[2] = '.';
-  dotted[5] = '.';
-  int previous_end = 0;
-  for (size_t index = 0; index < 8; index += 3) {
-    const char pair[] = {dotted[index], dotted[index + 1], '\0'};
-    const int shift = (int)(index / 3) * DATE_SEPARATOR_EXTRA;
-    const int end = prv_header_text_width(dotted, index + 2) + shift;
-    const int start = end - prv_header_text_width(pair, 2);
-    graphics_draw_text(ctx, pair, s_header_font,
-                       GRect(box.origin.x + start, box.origin.y, box.size.w - start, box.size.h),
-                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-    if (index > 0) {
-      prv_draw_date_separator(ctx, separator, GPoint(box.origin.x + previous_end, box.origin.y));
-    }
-    previous_end = end;
-  }
-}
-
-static void prv_draw_header(GContext *ctx, int width) {
-  const GRect header_cell = GRect(CONTENT_MARGIN, OUTER_MARGIN + 1,
-                                  width - 2 * CONTENT_MARGIN, STATUS_HEIGHT);
-  const int date_x = width / 2 + CELL_GAP / 2;
-  if (settings_notifications_hidden()) {
-    prv_draw_header_battery(ctx, header_cell);
-  } else {
-    prv_draw_header_notifications(ctx, header_cell, date_x);
-  }
-  pixel_text_draw(ctx, face_state()->weekday,
-                      GPoint(date_x, header_cell.origin.y + LABEL_Y), appearance_foreground());
-  icon_draw_calendar(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y),
-                     appearance_foreground(), appearance_background());
-  const int value_x = date_x + DATE_VALUE_X_OFFSET;
-  prv_draw_date(ctx, GRect(value_x, header_cell.origin.y + VALUE_Y,
-                           width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT));
-}
-
-static void prv_draw_time(GContext *ctx, GRect area) {
-  // Use the 80px raster bounds to centre the visible digits even when 1 leads.
-  // The right and bottom edges are exclusive.
-  static const struct {
-    uint8_t width;
-    uint8_t right;
-    uint8_t top;
-    uint8_t bottom;
-  } ink[10] = {
-    {40, 52, 16, 97}, {8, 52, 20, 93}, {40, 52, 16, 97},
-    {38, 53, 16, 97}, {40, 52, 20, 93}, {40, 52, 16, 97},
-    {40, 52, 16, 97}, {38, 53, 16, 93}, {40, 52, 16, 97},
-    {40, 52, 16, 97},
-  };
-
-  const int pair_width = TIME_DIGIT_PITCH + TIME_DIGIT_WIDTH;
-  const int colon_x = pair_width + COLON_GAP;
-  const int minutes_x = colon_x + COLON_SIZE + COLON_GAP;
-  const int digit_slots[] = {0, TIME_DIGIT_PITCH, minutes_x,
-                             minutes_x + TIME_DIGIT_PITCH};
-  const int first_digit = face_state()->time[0] - '0';
-  const int minute_tens = face_state()->time[2] - '0';
-  const int leading_space = TIME_DIGIT_WIDTH - ink[first_digit].width;
-  const int visible_width = minutes_x + pair_width - leading_space;
-  const int x = area.origin.x + (area.size.w - visible_width) / 2 - leading_space;
-  // A narrow minute digit leaves more space before its ink within the slot.
-  const int dot_x = x + colon_x + (TIME_DIGIT_WIDTH - ink[minute_tens].width) / 2;
-
-  int top = ink[first_digit].top;
-  int bottom = ink[first_digit].bottom;
-  for (size_t i = 1; i < ARRAY_LENGTH(digit_slots); ++i) {
-    const int digit = face_state()->time[i] - '0';
-    if (ink[digit].top < top) {
-      top = ink[digit].top;
-    }
-    if (ink[digit].bottom > bottom) {
-      bottom = ink[digit].bottom;
-    }
-  }
-  const int visible_height = bottom - top;
-  const int text_y = area.origin.y + (area.size.h - visible_height) / 2 - top;
-  const int dot_y = text_y + top + (visible_height - COLON_SIZE) / 2;
-
-  graphics_context_set_text_color(ctx, appearance_foreground());
-  for (size_t i = 0; i < ARRAY_LENGTH(digit_slots); ++i) {
-    const char glyph[] = {face_state()->time[i], '\0'};
-    const int digit = glyph[0] - '0';
-    const int glyph_x = x + digit_slots[i] + TIME_DIGIT_WIDTH - ink[digit].right;
-    graphics_draw_text(ctx, glyph, s_time_font,
-                       GRect(glyph_x, text_y, 70, 110),
-                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-  }
-  graphics_context_set_fill_color(ctx, appearance_foreground());
-  graphics_fill_rect(ctx, GRect(dot_x, dot_y - COLON_DOT_OFFSET,
-                                COLON_SIZE, COLON_SIZE), 0, GCornerNone);
-  graphics_fill_rect(ctx, GRect(dot_x, dot_y + COLON_DOT_OFFSET,
-                                COLON_SIZE, COLON_SIZE), 0, GCornerNone);
-}
-
-static void prv_draw_time_indicators(GContext *ctx, int width) {
-  if (!settings_notifications_hidden()) {
-    const bool low_battery = face_state()->battery_percent < LOW_BATTERY_PERCENT;
-    icon_draw_battery(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
-                                 BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
-                      face_state()->battery_percent, low_battery ? GColorRed : appearance_foreground());
-  }
-
-  const char *indicator = face_state()->ampm[0] == '\0' ? "24H" : face_state()->ampm;
-  const int indicator_width = pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
-  const int indicator_x = width - CONTENT_MARGIN - indicator_width;
-  graphics_context_set_fill_color(ctx, appearance_foreground());
-  graphics_fill_rect(ctx, GRect(indicator_x, TIME_INDICATOR_Y, indicator_width,
-                                TIME_INDICATOR_HEIGHT),
-                     0, GCornerNone);
-  pixel_text_draw(ctx, indicator,
-                      GPoint(indicator_x + TIME_INDICATOR_PADDING,
-                             TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), appearance_background());
-}
-
-static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
-  const GRect bounds = layer_get_bounds(layer);
-  const int width = bounds.size.w;
-  const int height = bounds.size.h;
-  const int content_width = width - 2 * CONTENT_MARGIN;
-  const int cell_width = (content_width - CELL_GAP) / 2;
-  const int second_info_y = height - OUTER_MARGIN - 1 - STATUS_HEIGHT;
-  const int first_info_y = second_info_y - 1 - STATUS_HEIGHT;
-  const int time_top = TIME_INDICATOR_Y + TIME_INDICATOR_HEIGHT;
-  const int time_bottom = first_info_y - 1;
-  const GRect time_area = GRect(CONTENT_MARGIN, time_top, content_width,
-                                time_bottom - time_top);
-
-  graphics_context_set_fill_color(ctx, appearance_background());
-  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-  graphics_context_set_stroke_color(ctx, appearance_foreground());
-  graphics_context_set_stroke_width(ctx, 1);
-  graphics_context_set_antialiased(ctx, false);
-  graphics_draw_round_rect(ctx, GRect(OUTER_MARGIN, OUTER_MARGIN,
-                                width - 2 * OUTER_MARGIN,
-                                height - 2 * OUTER_MARGIN), FRAME_RADIUS);
-  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, HEADER_SEPARATOR_Y),
-                     GPoint(width - OUTER_MARGIN - 1, HEADER_SEPARATOR_Y));
-  graphics_draw_line(ctx, GPoint(width / 2, OUTER_MARGIN),
-                     GPoint(width / 2, HEADER_SEPARATOR_Y));
-  // Each shared boundary is drawn once, using the outer frame's coordinates.
-  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, first_info_y - 1),
-                     GPoint(width - OUTER_MARGIN - 1, first_info_y - 1));
-  graphics_draw_line(ctx, GPoint(OUTER_MARGIN, second_info_y - 1),
-                     GPoint(width - OUTER_MARGIN - 1, second_info_y - 1));
-  graphics_draw_line(ctx, GPoint(width / 2, first_info_y - 1),
-                     GPoint(width / 2, height - OUTER_MARGIN - 1));
-
-  prv_draw_header(ctx, width);
-  prv_draw_time(ctx, time_area);
-  prv_draw_time_indicators(ctx, width);
-  prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN, first_info_y,
-                           cell_width, INFO_HEIGHT),
-                     InfoIconSteps, "STEP", face_state()->steps);
-  prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
-                           first_info_y, cell_width, INFO_HEIGHT),
-                     InfoIconHeart, "BPM", face_state()->heart);
-  prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN, second_info_y,
-                           cell_width, INFO_HEIGHT),
-                     InfoIconSunrise, "RISE", face_state()->sunrise);
-  prv_draw_info_cell(ctx,
-                     GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
-                           second_info_y, cell_width, INFO_HEIGHT),
-                     InfoIconSunset, "SET", face_state()->sunset);
 }
 
 static void prv_settings_changed(uint32_t changes) {
@@ -318,7 +37,7 @@ static void prv_settings_changed(uint32_t changes) {
   }
   if (changes & DISPLAY_HIDE_NOTIFICATIONS) {
     face_state_set_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
-    prv_mark_dirty();
+    render_mark_dirty();
   }
   if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
     appearance_apply_backlight();
@@ -329,14 +48,14 @@ static void prv_settings_changed(uint32_t changes) {
     if (local_time) {
       face_state_update_clock(local_time);
     }
-    prv_mark_dirty();
+    render_mark_dirty();
   }
 }
 
 static void prv_sun_updated(void) {
   face_state_refresh_sun();
   prv_apply_theme();
-  prv_mark_dirty();
+  render_mark_dirty();
 }
 
 static const PhoneHandlers s_phone_handlers = {
@@ -356,7 +75,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   face_state_update_clock(tick_time);
   prv_apply_theme();
   face_state_update_health(true, true);
-  prv_mark_dirty();
+  render_mark_dirty();
   phone_tick();
 }
 
@@ -365,43 +84,22 @@ static void prv_health_handler(HealthEventType event, void *context) {
   const bool update_steps = all || event == HealthEventMovementUpdate;
   const bool update_heart = all || event == HealthEventHeartRateUpdate;
   if ((update_steps || update_heart) && face_state_update_health(update_steps, update_heart)) {
-    prv_mark_dirty();
+    render_mark_dirty();
   }
 }
 
 static void prv_battery_handler(BatteryChargeState state) {
   if (face_state_update_battery(state)) {
-    prv_mark_dirty();
+    render_mark_dirty();
   }
 }
 
 static void prv_window_load(Window *window) {
-  Layer *window_layer = window_get_root_layer(window);
-  const GRect bounds = layer_get_bounds(window_layer);
-  s_time_font = fonts_load_custom_font(
-      resource_get_handle(RESOURCE_ID_FONT_DIGITAL_80));
-  s_header_font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
-  s_info_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  s_info_font_large = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
-  s_canvas_layer = layer_create(bounds);
-  if (s_canvas_layer) {
-    layer_set_update_proc(s_canvas_layer, prv_canvas_update_proc);
-    layer_add_child(window_layer, s_canvas_layer);
-  }
+  render_load(window);
 }
 
 static void prv_window_unload(Window *window) {
-  if (s_canvas_layer) {
-    layer_destroy(s_canvas_layer);
-    s_canvas_layer = NULL;
-  }
-  if (s_time_font) {
-    fonts_unload_custom_font(s_time_font);
-    s_time_font = NULL;
-  }
-  s_info_font = NULL;
-  s_info_font_large = NULL;
-  s_header_font = NULL;
+  render_unload();
 }
 
 static void prv_will_focus_handler(bool in_focus) {
