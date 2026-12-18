@@ -372,6 +372,52 @@ static void test_forecast_decoding(void) {
   puts("PASS Forecast bytes, polar days, day order and minute range");
 }
 
+static const GRect screen = {{0, 0}, {200, 228}};
+static GRect unobstructed = {{0, 0}, {200, 228}};
+
+struct Layer *window_get_root_layer(const Window *window) { return (struct Layer *)&screen; }
+GRect layer_get_bounds(const Layer *layer) { return screen; }
+GRect layer_get_unobstructed_bounds(const Layer *layer) { return unobstructed; }
+bool grect_equal(const GRect *const a, const GRect *const b) {
+  return a->origin.x == b->origin.x && a->origin.y == b->origin.y &&
+      a->size.w == b->size.w && a->size.h == b->size.h;
+}
+
+static void test_timeline_peek(void) {
+  const GRect peek = {{0, 0}, {200, 177}};
+  s_display_settings = (DisplaySettings){BACKLIGHT_ENABLED | 0x123456, 0x123456};
+  prv_did_focus_handler(true);
+  prv_area_did_change(NULL);
+  CHECK(backlight == 0x123456);
+
+  // The tint yields as soon as the peek starts to slide in, not only once it is shown.
+  prv_area_will_change(peek, NULL);
+  CHECK(backlight == UINT32_MAX);
+  unobstructed = peek;
+  prv_area_did_change(NULL);
+  CHECK(backlight == UINT32_MAX);
+
+  // Regaining focus while the peek stays visible must not restore the tint.
+  prv_will_focus_handler(false);
+  prv_did_focus_handler(true);
+  CHECK(backlight == UINT32_MAX);
+
+  // Leaving the full area keeps the system color until the peek has gone.
+  prv_area_will_change(screen, NULL);
+  CHECK(backlight == UINT32_MAX);
+  unobstructed = screen;
+  prv_area_did_change(NULL);
+  CHECK(backlight == 0x123456);
+
+  // Without a custom backlight the peek changes nothing.
+  s_display_settings = (DisplaySettings){0x123456, 0x123456};
+  prv_area_will_change(peek, NULL);
+  CHECK(backlight == UINT32_MAX);
+  prv_area_did_change(NULL);
+  CHECK(backlight == UINT32_MAX);
+  puts("PASS Timeline Peek returns the backlight to the system color and restores the tint after it");
+}
+
 int main(void) {
   // The tests skip prv_init, which would otherwise hand these to the phone module.
   s_handlers = s_phone_handlers;
@@ -381,5 +427,6 @@ int main(void) {
   test_storage();
   test_reconnect();
   test_forecast_decoding();
+  test_timeline_peek();
   return 0;
 }

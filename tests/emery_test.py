@@ -29,6 +29,9 @@ TIME_FORMAT = (166, 42, 192, 56)
 CLOCK_DIGITS = (9, 57, 192, 156)
 STEPS_VALUE = (34, 168, 96, 190)
 HEART_VALUE = (130, 168, 191, 190)
+# Emery shows the peek in the lowest 59 rows.
+PEEK_AREA = (0, 169, 200, 228)
+ABOVE_PEEK = (0, 0, 200, 169)
 BACKGROUND = (0, 0)
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
@@ -216,6 +219,18 @@ def check_time_theme_and_health(watch, day):
     print('PASS Sunset theme, clock formats, step updates and the heart rate placeholder', flush=True)
 
 
+def check_timeline_peek(watch, day):
+    # The peek covers the lower rows on purpose, so everything above it must stay in place.
+    watch.set_time(day)
+    before = watch.screen('peek-before')
+    watch.command('emu-set-timeline-quick-view', 'on')
+    covered = watch.screen('peek-visible', lambda frame: pixels(frame, PEEK_AREA) != pixels(before, PEEK_AREA))
+    assert pixels(covered, ABOVE_PEEK) == pixels(before, ABOVE_PEEK), 'Timeline Peek moved the face'
+    watch.command('emu-set-timeline-quick-view', 'off')
+    watch.screen('peek-hidden', lambda frame: frame.tobytes() == before.tobytes())
+    print('PASS Timeline Peek covers only the lower rows and the face returns unchanged', flush=True)
+
+
 def main():
     work = Path(tempfile.mkdtemp(prefix='emery-test-', dir=BUILD))
     print(f'Emulator screenshots and command log: {work}', flush=True)
@@ -230,6 +245,7 @@ def main():
             check_forecast(watch, today)
             check_notifications_and_battery(watch)
             check_time_theme_and_health(watch, today + timedelta(days=1))
+            check_timeline_peek(watch, today + timedelta(days=1))
         finally:
             subprocess.run(['pebble', 'kill'], cwd=work, env=watch.env, check=False, timeout=20,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

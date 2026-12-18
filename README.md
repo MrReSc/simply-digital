@@ -74,7 +74,7 @@ python3 tests/emery_test.py
 The C tests compile the watchface logic with the SDK compiler and run it with
 QEMU user mode (`qemu-arm` or `qemu-arm-static`). Simulated Pebble services
 let the tests exercise clock and theme changes, heart rate readings, storage
-errors and reconnects without waiting for real time to pass.
+errors, reconnects and Timeline Peek without waiting for real time to pass.
 
 The watch, the phone script and the settings page each define the shared
 message values themselves. `tests/protocol_constants_test.js` compares the
