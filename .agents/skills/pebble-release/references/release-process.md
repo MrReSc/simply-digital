@@ -78,19 +78,21 @@ than relying on persisted state. Send sun values with message keys `10002`,
 `10003`, and `10004` to application UUID
 `cb6e0725-1a55-40fe-b12c-91047312f57f`.
 
-On Emery, `pebble emu-heart-rate 72` only sets the pulse of the simulated PPG
-sensor, and the value stays set. The firmware measures only while the heart
-rate sensor runs. The emulator has no Health app that keeps it on, so the
-reading arrives with the next periodic window of the activity service, every
-10 minutes of emulator uptime for up to 60 seconds. A freshly booted emulator
-shows `--` for its first 10 minutes, and repeated injections do not help.
-Inject the value once, then poll screenshots of the BPM field until `72`
-appears, which takes up to about 11 minutes. The reading stays valid for 15
-minutes, so capture all stills in that time. Clock changes with
-`emu-set-time` do not move the window because it follows uptime. Screenshot
-capture can also return a transitional
-frame immediately after a redraw; capture again and keep only a visually
-complete frame.
+On Emery, `pebble emu-heart-rate 72` sets the pulse of the simulated sensor.
+The firmware takes an injected value at the next minute boundary of the watch
+clock, and the watchface reads it on the same minute tick. Inject the value,
+then set the clock to `06:06:58` on the fixture date. The BPM field shows `72`
+about two seconds later, when the clock reaches `06:07`. This also works
+after the clock moves back or jumps by days, so repeat the injection and the
+clock setting for each fixture date. Without the clock change the value can
+take minutes to appear, and after a jump by days it may not appear at all.
+Setting the clock to the same minute again and again while polling keeps the
+face from ever showing it. A reading stays valid for 15 minutes of watch time.
+
+The step count returns to zero when the clock moves back. Set it with
+`pebble emu-steps 12345` after the last clock change before the captures.
+Screenshot capture can also return a transitional frame immediately after a
+redraw. Capture again and keep only a visually complete frame.
 
 Capture the four stills in `store-assets/appstore-24h/` in 24-hour format. Use
 the notification count in Light and the battery percentage in Dark. Capture
