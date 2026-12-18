@@ -17,6 +17,11 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.6.1
+
+Restructures the watchface code into smaller modules for easier maintenance.
+No visible changes.
+
 ## Release notes for 1.6.0
 
 Choose the date format in the settings: DD.MM.YY, MM/DD/YY or YY-MM-DD. The
