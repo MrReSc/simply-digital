@@ -7,6 +7,7 @@
 #include "../src/c/face_state.c"
 #include "../src/c/icons.c"
 #include "../src/c/main.c"
+#include "../src/c/phone.c"
 #include "../src/c/pixel_font.c"
 #include "../src/c/settings.c"
 #include "../src/c/sun.c"
@@ -334,6 +335,8 @@ static void test_reconnect(void) {
 }
 
 int main(void) {
+  // The tests skip prv_init, which would otherwise hand these to the phone module.
+  s_handlers = s_phone_handlers;
   test_heart_rate();
   test_themes();
   test_clock();

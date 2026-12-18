@@ -10,15 +10,13 @@
 #include "icons.h"
 #include "layout.h"
 #include "persist_keys.h"
+#include "phone.h"
 #include "pixel_font.h"
 #include "protocol.h"
 #include "settings.h"
 #include "sun.h"
 #include "time_util.h"
 
-#define SUN_FIRST_RETRY_SECONDS (15 * 60)
-#define SUN_LATER_RETRY_SECONDS (60 * 60)
-#define SUN_RECONNECT_MIN_SECONDS (5 * 60)
 
 static Window *s_main_window;
 static Layer *s_canvas_layer;
@@ -28,14 +26,7 @@ static GFont s_info_font;
 static GFont s_info_font_large;
 
 
-static int32_t s_last_sun_request_date;
-static time_t s_last_sun_request_time;
-static time_t s_sun_retry_delay;
-static bool s_notification_setting_pending = true;
 static bool s_health_subscribed;
-static bool s_outbox_busy;
-static uint32_t s_backlight_reply_id;
-static BacklightStatus s_backlight_reply_status;
 
 static void prv_mark_dirty(void) {
   if (s_canvas_layer) {
@@ -321,147 +312,42 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                      InfoIconSunset, "SET", face_state()->sunset);
 }
 
-static void prv_send_display_state(void) {
-  if (s_outbox_busy || (s_backlight_reply_id == 0 && !s_notification_setting_pending)) {
-    return;
-  }
-  DictionaryIterator *iterator;
-  if (app_message_outbox_begin(&iterator) != APP_MSG_OK) {
-    return;
-  }
-  if (s_backlight_reply_id != 0) {
-    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
-    const DisplaySettings settings = settings_get();
-    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, settings.options);
-    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, settings.custom_color);
-    dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
-    const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
-        (sun_is_down() ? DARK_WHILE_SUN_DOWN : 0);
-    dict_write_uint8(iterator, MESSAGE_KEY_DISPLAY_DARK_MODES, dark_modes);
-  }
-  if (s_notification_setting_pending) {
-    dict_write_uint8(iterator, MESSAGE_KEY_NOTIFICATION_ENABLED,
-                     !settings_notifications_hidden());
-  }
-  if (app_message_outbox_send() == APP_MSG_OK) {
-    s_outbox_busy = true;
-    s_notification_setting_pending = false;
-  }
-  s_backlight_reply_id = 0;
-}
-
-static bool prv_is_32bit_integer_tuple(const Tuple *tuple) {
-  return tuple && tuple->length == sizeof(uint32_t) &&
-      (tuple->type == TUPLE_INT || tuple->type == TUPLE_UINT);
-}
-
-static bool prv_is_sun_value_tuple(const Tuple *tuple) {
-  return prv_is_32bit_integer_tuple(tuple) &&
-      (tuple->type == TUPLE_INT || tuple->value->uint32 <= INT32_MAX);
-}
-
-static BacklightStatus prv_set_display_settings(const Tuple *options, const Tuple *custom_color) {
-  if (!prv_is_32bit_integer_tuple(options) ||
-      (custom_color && !prv_is_32bit_integer_tuple(custom_color))) {
-    return BacklightStatusInvalid;
-  }
-  const DisplaySettings settings = {
-    .options = options->value->uint32,
-    .custom_color = custom_color ? custom_color->value->uint32 :
-        options->value->uint32 & BACKLIGHT_COLOR_MASK,
-  };
-  uint32_t changes;
-  const BacklightStatus status = settings_update(settings, &changes);
+static void prv_settings_changed(uint32_t changes) {
   if (changes & DISPLAY_THEME_MASK) {
     prv_apply_theme();
   }
   if (changes & DISPLAY_HIDE_NOTIFICATIONS) {
     face_state_set_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
-    s_notification_setting_pending = true;
     prv_mark_dirty();
   }
   if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
     appearance_apply_backlight();
   }
   if (changes & DISPLAY_DATE_FORMAT_MASK) {
+    // A changed date format must show at once, not only after the next minute.
     const struct tm *local_time = local_now();
     if (local_time) {
       face_state_update_clock(local_time);
     }
     prv_mark_dirty();
   }
-  return status;
 }
 
-static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tuple *request) {
-  if (!prv_is_32bit_integer_tuple(request) || request->value->uint32 == 0) {
-    return;
-  }
-  const Tuple *options = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_SETTING);
-  const Tuple *custom_color = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR);
-  s_backlight_reply_status = options ? prv_set_display_settings(options, custom_color) : BacklightStatusOk;
-  s_backlight_reply_id = request->value->uint32;
-  prv_send_display_state();
+static void prv_sun_updated(void) {
+  face_state_refresh_sun();
+  prv_apply_theme();
+  prv_mark_dirty();
 }
 
-typedef enum {
-  SunRequestTick,
-  SunRequestReconnect,
-  SunRequestJsReady
-} SunRequestReason;
-
-static void prv_request_sun_times(SunRequestReason reason) {
-  if (s_outbox_busy || face_state()->current_date == 0 ||
-      sun_first_date() == face_state()->current_date ||
-      (reason == SunRequestTick && !connection_service_peek_pebble_app_connection())) {
-    return;
-  }
-  const time_t now = time(NULL);
-  const bool first_today = s_last_sun_request_date != face_state()->current_date;
-  const time_t elapsed = now - s_last_sun_request_time;
-  // A freshly started phone script has missed any earlier request. Reconnects
-  // still wait a little, because an unstable Bluetooth link would otherwise
-  // start a location lookup on the phone after every reconnect.
-  const time_t min_delay = reason == SunRequestJsReady ? 0 :
-      reason == SunRequestReconnect ? SUN_RECONNECT_MIN_SECONDS : s_sun_retry_delay;
-  if (!first_today && elapsed >= 0 && elapsed < min_delay) {
-    return;
-  }
-  // Reconnects can trigger an early attempt without consuming the first retry.
-  if (first_today) {
-    s_sun_retry_delay = SUN_FIRST_RETRY_SECONDS;
-  } else if (elapsed >= s_sun_retry_delay) {
-    s_sun_retry_delay = SUN_LATER_RETRY_SECONDS;
-  }
-  s_last_sun_request_date = face_state()->current_date;
-  s_last_sun_request_time = now;
-
-  DictionaryIterator *iterator;
-  AppMessageResult result = app_message_outbox_begin(&iterator);
-  if (result != APP_MSG_OK) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Sun request begin failed: %d", (int)result);
-    return;
-  }
-  dict_write_uint8(iterator, MESSAGE_KEY_REQUEST_SUN, 1);
-  result = app_message_outbox_send();
-  if (result == APP_MSG_OK) {
-    s_outbox_busy = true;
-  } else {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Sun request send failed: %d", (int)result);
-  }
-}
-
-static void prv_sync_with_phone(SunRequestReason reason) {
-  prv_request_sun_times(reason);
-  s_notification_setting_pending = true;
-  prv_send_display_state();
-}
+static const PhoneHandlers s_phone_handlers = {
+  .settings_changed = prv_settings_changed,
+  .notification_count_received = prv_update_notification_count,
+  .sun_updated = prv_sun_updated,
+};
 
 static void prv_connection_handler(bool connected) {
-  if (connected) {
-    prv_sync_with_phone(SunRequestReconnect);
-  } else {
-    s_backlight_reply_id = 0;
+  phone_connection_changed(connected);
+  if (!connected) {
     prv_update_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
   }
 }
@@ -471,10 +357,7 @@ static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_apply_theme();
   face_state_update_health(true, true);
   prv_mark_dirty();
-  prv_request_sun_times(SunRequestTick);
-  if (s_notification_setting_pending && connection_service_peek_pebble_app_connection()) {
-    prv_send_display_state();
-  }
+  phone_tick();
 }
 
 static void prv_health_handler(HealthEventType event, void *context) {
@@ -489,89 +372,6 @@ static void prv_health_handler(HealthEventType event, void *context) {
 static void prv_battery_handler(BatteryChargeState state) {
   if (face_state_update_battery(state)) {
     prv_mark_dirty();
-  }
-}
-
-static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
-  const Tuple *backlight_request = dict_find(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID);
-  if (backlight_request) {
-    prv_handle_backlight_request(iterator, backlight_request);
-  }
-  if (dict_find(iterator, MESSAGE_KEY_JS_READY)) {
-    prv_sync_with_phone(SunRequestJsReady);
-  }
-  const Tuple *count = dict_find(iterator, MESSAGE_KEY_NOTIFICATION_COUNT);
-  if (!settings_notifications_hidden() &&
-      prv_is_32bit_integer_tuple(count)) {
-    const int32_t value = count->value->int32;
-    if ((value >= 0 && value <= NOTIFICATION_COUNT_LIMIT) ||
-        (count->type == TUPLE_INT && value == NOTIFICATION_COUNT_UNAVAILABLE)) {
-      prv_update_notification_count(value);
-    }
-  }
-  const Tuple *sunrise_tuple = dict_find(iterator, MESSAGE_KEY_SUNRISE_MINUTES);
-  const Tuple *sunset_tuple = dict_find(iterator, MESSAGE_KEY_SUNSET_MINUTES);
-  const Tuple *date_tuple = dict_find(iterator, MESSAGE_KEY_SUN_DATE);
-  if (!sunrise_tuple || !sunset_tuple || !date_tuple) {
-    return;
-  }
-  if (!prv_is_sun_value_tuple(sunrise_tuple) ||
-      !prv_is_sun_value_tuple(sunset_tuple) || !prv_is_sun_value_tuple(date_tuple)) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data type or size");
-    return;
-  }
-
-  const int32_t sunrise = sunrise_tuple->value->int32;
-  const int32_t sunset = sunset_tuple->value->int32;
-  const int32_t date = date_tuple->value->int32;
-  if (!sun_valid_minutes(sunrise, sunset) || date <= 0) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data");
-    return;
-  }
-  if (date != face_state()->current_date) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Sun data date differs from watch date");
-    return;
-  }
-
-  SunDay days[SUN_FORECAST_DAYS] = {{date, sunrise, sunset}};
-  const Tuple *forecast = dict_find(iterator, MESSAGE_KEY_SUN_FORECAST);
-  if (forecast) {
-    if (forecast->type != TUPLE_BYTE_ARRAY ||
-        forecast->length != (SUN_FORECAST_DAYS - 1) * SUN_DAY_BYTES) {
-      APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast size");
-      return;
-    }
-    if (!sun_decode_forecast(forecast->value->data, days)) {
-      APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast day");
-      return;
-    }
-  }
-  sun_store(days);
-  face_state_refresh_sun();
-  prv_apply_theme();
-  prv_mark_dirty();
-}
-
-static void prv_inbox_dropped(AppMessageResult reason, void *context) {
-  APP_LOG(APP_LOG_LEVEL_WARNING, "Inbox dropped: %d", (int)reason);
-}
-
-static void prv_outbox_sent(DictionaryIterator *iterator, void *context) {
-  s_outbox_busy = false;
-  prv_send_display_state();
-}
-
-static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason,
-                              void *context) {
-  s_outbox_busy = false;
-  APP_LOG(APP_LOG_LEVEL_WARNING, "Outbox failed: %d", (int)reason);
-  const bool settings_waiting = s_backlight_reply_id != 0 || s_notification_setting_pending;
-  if (iterator && dict_find(iterator, MESSAGE_KEY_NOTIFICATION_ENABLED)) {
-    s_notification_setting_pending = true;
-  }
-  // The minute tick retries a failed setting without a continuous send loop.
-  if (settings_waiting) {
-    prv_send_display_state();
   }
 }
 
@@ -678,14 +478,7 @@ static void prv_init(void) {
 #ifdef PBL_HEALTH
   s_health_subscribed = health_service_events_subscribe(prv_health_handler, NULL);
 #endif
-  app_message_register_inbox_received(prv_inbox_received);
-  app_message_register_inbox_dropped(prv_inbox_dropped);
-  app_message_register_outbox_sent(prv_outbox_sent);
-  app_message_register_outbox_failed(prv_outbox_failed);
-  const AppMessageResult result = app_message_open(128, 64);
-  if (result != APP_MSG_OK) {
-    APP_LOG(APP_LOG_LEVEL_ERROR, "AppMessage open failed: %d", (int)result);
-  } else {
+  if (phone_init(s_phone_handlers)) {
     connection_service_subscribe((ConnectionHandlers) {
       .pebble_app_connection_handler = prv_connection_handler
     });
@@ -703,7 +496,7 @@ static void prv_deinit(void) {
     health_service_events_unsubscribe();
   }
 #endif
-  app_message_deregister_callbacks();
+  phone_deinit();
   window_destroy(s_main_window);
 }
 
