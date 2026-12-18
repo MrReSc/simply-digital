@@ -76,6 +76,10 @@ QEMU user mode (`qemu-arm` or `qemu-arm-static`). Simulated Pebble services
 let the tests exercise clock and theme changes, heart rate readings, storage
 errors and reconnects without waiting for real time to pass.
 
+The watch, the phone script and the settings page each define the shared
+message values themselves. `tests/protocol_constants_test.js` compares the
+copies in `src/pkjs/index.js` and `config.html` with `src/c/protocol.h`.
+
 The settings page test uses headless Firefox and a simulated Pebble connection.
 The Emery integration test requires Pillow and saves screenshots and a command
 log under `build/emery-test-*`.

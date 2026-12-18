@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Keep private handlers private. The linker drops the unused watch UI and event loop.
+// Every module is included here so the tests can reach its static state, so a
+// new file in src/c needs a line in this list as well.
 #define main watchface_main
 #include "../src/c/appearance.c"
 #include "../src/c/face_state.c"
@@ -335,6 +337,41 @@ static void test_reconnect(void) {
   puts("PASS Offline forecast, resync, queued notification setting and sun retry intervals");
 }
 
+// Mirrors the phone's encoding: little endian date, then sunrise and sunset plus one.
+static void put_forecast_day(uint8_t *bytes, uint32_t date, int sunrise, int sunset) {
+  const uint32_t values[] = {date, (uint32_t)(sunrise + 1), (uint32_t)(sunset + 1)};
+  for (int byte = 0; byte < 4; ++byte) {
+    bytes[byte] = (values[0] >> (8 * byte)) & 255;
+  }
+  for (int value = 1; value < 3; ++value) {
+    bytes[2 + 2 * value] = values[value] & 255;
+    bytes[3 + 2 * value] = values[value] >> 8;
+  }
+}
+
+static void test_forecast_decoding(void) {
+  uint8_t bytes[(SUN_FORECAST_DAYS - 1) * SUN_DAY_BYTES];
+  for (int day = 1; day < SUN_FORECAST_DAYS; ++day) {
+    put_forecast_day(bytes + (day - 1) * SUN_DAY_BYTES, 20301230 + day, 400 + day, 1000 + day);
+  }
+  // Polar night has no sun events at all.
+  put_forecast_day(bytes + 2 * SUN_DAY_BYTES, 20301233, NO_SUN_EVENT, NO_SUN_EVENT);
+  SunDay days[SUN_FORECAST_DAYS] = {{20301230, 400, 1000}};
+  CHECK(sun_decode_forecast(bytes, days));
+  CHECK(days[1].date == 20301231 && days[1].sunrise == 401 && days[1].sunset == 1001);
+  CHECK(days[3].date == 20301233 && days[3].sunrise == NO_SUN_EVENT && days[3].sunset == NO_SUN_EVENT);
+  CHECK(days[6].date == 20301236 && days[6].sunrise == 406 && days[6].sunset == 1006);
+
+  // Each day has to follow its predecessor.
+  put_forecast_day(bytes + 4 * SUN_DAY_BYTES, 20301234, 405, 1005);
+  CHECK(!sun_decode_forecast(bytes, days));
+  put_forecast_day(bytes + 4 * SUN_DAY_BYTES, 20301235, MINUTES_PER_DAY, 1005);
+  CHECK(!sun_decode_forecast(bytes, days));
+  put_forecast_day(bytes + 4 * SUN_DAY_BYTES, 20301235, NO_SUN_EVENT, 1005);
+  CHECK(!sun_decode_forecast(bytes, days));
+  puts("PASS Forecast bytes, polar days, day order and minute range");
+}
+
 int main(void) {
   // The tests skip prv_init, which would otherwise hand these to the phone module.
   s_handlers = s_phone_handlers;
@@ -343,5 +380,6 @@ int main(void) {
   test_clock();
   test_storage();
   test_reconnect();
+  test_forecast_decoding();
   return 0;
 }
