@@ -5,21 +5,15 @@
 
 #include <string.h>
 
+#include "icons.h"
 #include "layout.h"
 #include "persist_keys.h"
+#include "pixel_font.h"
 #include "protocol.h"
 
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
 #define SUN_RECONNECT_MIN_SECONDS (5 * 60)
-
-typedef enum {
-  InfoIconSteps,
-  InfoIconHeart,
-  InfoIconSunrise,
-  InfoIconSunset,
-  InfoIconNotification
-} InfoIcon;
 
 typedef struct {
   int32_t date;
@@ -204,188 +198,6 @@ static bool prv_update_health_state(bool update_steps, bool update_heart) {
   return steps_changed || heart_changed;
 }
 
-typedef struct {
-  char character;
-  uint8_t rows[PIXEL_GLYPH_HEIGHT];
-} PixelGlyph;
-
-static const PixelGlyph PIXEL_GLYPHS[] = {
-  {'0', {0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}},
-  {'1', {0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e}},
-  {'2', {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f}},
-  {'3', {0x1f, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0e}},
-  {'4', {0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02}},
-  {'5', {0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e}},
-  {'6', {0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e}},
-  {'7', {0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}},
-  {'8', {0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e}},
-  {'9', {0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c}},
-  {'A', {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}},
-  {'B', {0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e}},
-  {'C', {0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e}},
-  {'D', {0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e}},
-  {'E', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f}},
-  {'F', {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10}},
-  {'G', {0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f}},
-  {'H', {0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}},
-  {'I', {0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f}},
-  {'J', {0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c}},
-  {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
-  {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f}},
-  {'M', {0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11}},
-  {'N', {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
-  {'O', {0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}},
-  {'P', {0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10}},
-  {'Q', {0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d}},
-  {'R', {0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11}},
-  {'S', {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e}},
-  {'T', {0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
-  {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e}},
-  {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04}},
-  {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a}},
-  {'X', {0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11}},
-  {'Y', {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04}},
-  {'Z', {0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f}},
-};
-
-static const uint8_t *prv_pixel_glyph_rows(char character) {
-  for (size_t i = 0; i < ARRAY_LENGTH(PIXEL_GLYPHS); ++i) {
-    if (PIXEL_GLYPHS[i].character == character) {
-      return PIXEL_GLYPHS[i].rows;
-    }
-  }
-  return NULL;
-}
-
-static int prv_pixel_text_width(const char *text) {
-  const size_t length = strlen(text);
-  return length == 0 ? 0 : PIXEL_TEXT_WIDTH((int)length);
-}
-
-static void prv_draw_pixel_text(GContext *ctx, const char *text, GPoint origin,
-                                GColor color) {
-  graphics_context_set_fill_color(ctx, color);
-  for (size_t index = 0; text[index] != '\0'; ++index) {
-    const uint8_t *rows = prv_pixel_glyph_rows(text[index]);
-    if (!rows) {
-      continue;
-    }
-    for (int row = 0; row < PIXEL_GLYPH_HEIGHT; ++row) {
-      for (int column = 0; column < PIXEL_GLYPH_WIDTH; ++column) {
-        if ((rows[row] & (1 << (PIXEL_GLYPH_WIDTH - 1 - column))) != 0) {
-          graphics_fill_rect(ctx,
-              GRect(origin.x + (int)index * PIXEL_GLYPH_PITCH + column,
-                    origin.y + row, 1, 1), 0, GCornerNone);
-        }
-      }
-    }
-  }
-}
-
-static void prv_draw_battery_icon(GContext *ctx, GRect body, GColor color) {
-  const GPoint origin = body.origin;
-  const GRect interior = GRect(origin.x + 2, origin.y + 2, body.size.w - 4,
-                               body.size.h - 4);
-  graphics_context_set_stroke_color(ctx, color);
-  graphics_draw_rect(ctx, body);
-  graphics_context_set_fill_color(ctx, color);
-  graphics_fill_rect(ctx, GRect(origin.x + body.size.w, origin.y + 3,
-                                BATTERY_TERMINAL_WIDTH, body.size.h - 6), 0,
-                     GCornerNone);
-  const int fill_width = (interior.size.w * s_battery_percent) / 100;
-  if (fill_width > 0) {
-    graphics_fill_rect(ctx,
-                       GRect(interior.origin.x, interior.origin.y,
-                             fill_width, interior.size.h),
-                       0, GCornerNone);
-  }
-}
-
-static void prv_draw_steps_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 3, 3, 5), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 3, origin.y + 5, 4, 3), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 6, origin.y + 6, 4, 2), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 9, 10, 2), 0,
-                     GCornerNone);
-}
-
-static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 1, 3, 2), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 1, 3, 2), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 3, 10, 3), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 6, 8, 2), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 4, origin.y + 8, 4, 2), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 10, 2, 1), 0,
-                     GCornerNone);
-}
-
-static void prv_draw_sun_icon(GContext *ctx, GPoint origin, bool sunrise) {
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  graphics_fill_rect(ctx, GRect(origin.x + 7, origin.y + 5, 3, 1), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 6, origin.y + 6, 5, 3), 0,
-                     GCornerNone);
-  graphics_fill_rect(ctx, GRect(origin.x + 5, origin.y + 10, 7, 1), 0,
-                     GCornerNone);
-  if (sunrise) {
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 1, 2), 0,
-                       GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 2, 3, 1), 0,
-                       GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 3, 1, 6), 0,
-                       GCornerNone);
-  } else {
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y, 1, 6), 0,
-                       GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 6, 3, 1), 0,
-                       GCornerNone);
-    graphics_fill_rect(ctx, GRect(origin.x + 2, origin.y + 7, 1, 2), 0,
-                       GCornerNone);
-  }
-}
-
-static void prv_draw_notification_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  graphics_fill_rect(ctx, GRect(origin.x, origin.y + 2, ICON_SIZE, 9), 0,
-                     GCornerNone);
-  graphics_context_set_stroke_color(ctx, s_background_color);
-  graphics_draw_line(ctx, GPoint(origin.x + 1, origin.y + 3),
-                     GPoint(origin.x + 5, origin.y + 7));
-  graphics_draw_line(ctx, GPoint(origin.x + ICON_SIZE - 2, origin.y + 3),
-                     GPoint(origin.x + 6, origin.y + 7));
-  graphics_context_set_stroke_color(ctx, s_foreground_color);
-}
-
-static void prv_draw_info_icon(GContext *ctx, InfoIcon icon, GPoint origin) {
-  switch (icon) {
-    case InfoIconSteps:
-      prv_draw_steps_icon(ctx, origin);
-      break;
-    case InfoIconHeart:
-      prv_draw_heart_icon(ctx, origin);
-      break;
-    case InfoIconSunrise:
-      prv_draw_sun_icon(ctx, origin, true);
-      break;
-    case InfoIconSunset:
-      prv_draw_sun_icon(ctx, origin, false);
-      break;
-    case InfoIconNotification:
-      prv_draw_notification_icon(ctx, origin);
-      break;
-  }
-}
-
 static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
                                const char *label, const char *value) {
   const int value_width = cell.size.w - INFO_VALUE_X_OFFSET;
@@ -396,12 +208,12 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
   if (large_text_size.w > value_width) {
     font = s_info_font;
   }
-  prv_draw_pixel_text(ctx, label, GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
+  pixel_text_draw(ctx, label, GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
                       s_foreground_color);
   // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
   // the visible baseline of the adjacent status value.
   const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + ICON_Y);
-  prv_draw_info_icon(ctx, icon, icon_origin);
+  icon_draw_info(ctx, icon, icon_origin, s_foreground_color, s_background_color);
   graphics_context_set_text_color(ctx, s_foreground_color);
   graphics_draw_text(ctx, value, font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
@@ -427,27 +239,15 @@ static void prv_draw_header_battery(GContext *ctx, GRect cell) {
   const GSize text_size = graphics_text_layout_get_content_size(
       percent, s_header_font, GRect(0, 0, 70, cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
-  prv_draw_pixel_text(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
+  pixel_text_draw(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
                       s_foreground_color);
-  prv_draw_battery_icon(ctx, GRect(cell.origin.x, cell.origin.y + ICON_Y + 1, 16, 10),
-                       s_foreground_color);
+  icon_draw_battery(ctx, GRect(cell.origin.x, cell.origin.y + ICON_Y + 1, 16, 10),
+                    s_battery_percent, s_foreground_color);
   graphics_context_set_text_color(ctx, s_foreground_color);
   graphics_draw_text(ctx, percent, s_header_font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + VALUE_Y,
                            text_size.w + 2, text_size.h + 2),
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-}
-
-static void prv_draw_calendar_icon(GContext *ctx, GPoint origin) {
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  graphics_fill_rect(ctx, GRect(origin.x, origin.y + 2, ICON_SIZE, 9), 0, GCornerNone);
-  for (int x = 2; x <= 8; x += 6) {
-    graphics_fill_rect(ctx, GRect(origin.x + x, origin.y, 2, 2), 0, GCornerNone);
-  }
-  // A single divider stays legible at the same size as the envelope.
-  graphics_context_set_fill_color(ctx, s_background_color);
-  graphics_fill_rect(ctx, GRect(origin.x + 1, origin.y + 4, ICON_SIZE - 2, 1),
-                     0, GCornerNone);
 }
 
 // The origin is the first column after the preceding digit's ink.
@@ -522,9 +322,10 @@ static void prv_draw_header(GContext *ctx, int width) {
   } else {
     prv_draw_header_notifications(ctx, header_cell, date_x);
   }
-  prv_draw_pixel_text(ctx, s_weekday,
+  pixel_text_draw(ctx, s_weekday,
                       GPoint(date_x, header_cell.origin.y + LABEL_Y), s_foreground_color);
-  prv_draw_calendar_icon(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y));
+  icon_draw_calendar(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y),
+                     s_foreground_color, s_background_color);
   const int value_x = date_x + DATE_VALUE_X_OFFSET;
   prv_draw_date(ctx, GRect(value_x, header_cell.origin.y + VALUE_Y,
                            width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT));
@@ -592,19 +393,19 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 static void prv_draw_time_indicators(GContext *ctx, int width) {
   if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS)) {
     const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
-    prv_draw_battery_icon(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
-                                    BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
-                         low_battery ? GColorRed : s_foreground_color);
+    icon_draw_battery(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
+                                 BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
+                      s_battery_percent, low_battery ? GColorRed : s_foreground_color);
   }
 
   const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
-  const int indicator_width = prv_pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
+  const int indicator_width = pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
   const int indicator_x = width - CONTENT_MARGIN - indicator_width;
   graphics_context_set_fill_color(ctx, s_foreground_color);
   graphics_fill_rect(ctx, GRect(indicator_x, TIME_INDICATOR_Y, indicator_width,
                                 TIME_INDICATOR_HEIGHT),
                      0, GCornerNone);
-  prv_draw_pixel_text(ctx, indicator,
+  pixel_text_draw(ctx, indicator,
                       GPoint(indicator_x + TIME_INDICATOR_PADDING,
                              TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), s_background_color);
 }

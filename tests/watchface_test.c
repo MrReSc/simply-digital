@@ -3,7 +3,9 @@
 
 // Keep private handlers private. The linker drops the unused watch UI and event loop.
 #define main watchface_main
+#include "../src/c/icons.c"
 #include "../src/c/main.c"
+#include "../src/c/pixel_font.c"
 #undef main
 
 #define CHECK(condition) do { \
