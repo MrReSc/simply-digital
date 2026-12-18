@@ -6,6 +6,8 @@
 #include "../src/c/icons.c"
 #include "../src/c/main.c"
 #include "../src/c/pixel_font.c"
+#include "../src/c/settings.c"
+#include "../src/c/sun.c"
 #include "../src/c/time_util.c"
 #undef main
 

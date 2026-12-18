@@ -10,22 +10,13 @@
 #include "persist_keys.h"
 #include "pixel_font.h"
 #include "protocol.h"
+#include "settings.h"
+#include "sun.h"
 #include "time_util.h"
 
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
 #define SUN_RECONNECT_MIN_SECONDS (5 * 60)
-
-typedef struct {
-  int32_t date;
-  int16_t sunrise;
-  int16_t sunset;
-} SunDay;
-
-typedef struct {
-  uint32_t options;
-  uint32_t custom_color;
-} DisplaySettings;
 
 static Window *s_main_window;
 static Layer *s_canvas_layer;
@@ -45,7 +36,6 @@ static char s_heart_buffer[12] = "--";
 static char s_sunrise_buffer[8] = "--:--";
 static char s_sunset_buffer[8] = "--:--";
 
-static SunDay s_sun_days[SUN_FORECAST_DAYS];
 static int32_t s_current_date;
 static int32_t s_last_sun_request_date;
 static time_t s_last_sun_request_time;
@@ -55,10 +45,6 @@ static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
 static bool s_notification_setting_pending = true;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
-static DisplaySettings s_display_settings = {
-  .options = BACKLIGHT_PRESET_SELECTED | BACKLIGHT_AMBER_PRESET,
-  .custom_color = BACKLIGHT_DEFAULT_CUSTOM_COLOR,
-};
 static uint32_t s_backlight_reply_id;
 static BacklightStatus s_backlight_reply_status;
 static bool s_has_focus;
@@ -73,7 +59,7 @@ static void prv_mark_dirty(void) {
 static void prv_update_notification_count(int32_t count) {
   if (s_notification_count != count) {
     s_notification_count = count;
-    if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS)) {
+    if (!settings_notifications_hidden()) {
       prv_mark_dirty();
     }
   }
@@ -88,28 +74,12 @@ static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
   snprintf(buffer, size, "%02d:%02ld", hour, (long)(minutes % 60));
 }
 
-static const SunDay *prv_sun_day_for_date(int32_t date) {
-  if (date > 0) {
-    for (size_t i = 0; i < SUN_FORECAST_DAYS; ++i) {
-      if (s_sun_days[i].date == date) {
-        return &s_sun_days[i];
-      }
-    }
-  }
-  return NULL;
-}
-
 static void prv_refresh_sun_buffers(void) {
-  const SunDay *day = prv_sun_day_for_date(s_current_date);
+  const SunDay *day = sun_day_for_date(s_current_date);
   prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
                       day ? day->sunrise : NO_SUN_EVENT);
   prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
                       day ? day->sunset : NO_SUN_EVENT);
-}
-
-static bool prv_valid_sun_minutes(int32_t sunrise, int32_t sunset) {
-  return (valid_day_minutes(sunrise) && valid_day_minutes(sunset)) ||
-      (sunrise == NO_SUN_EVENT && sunset == NO_SUN_EVENT);
 }
 
 static void prv_update_clock_state(const struct tm *local_time) {
@@ -128,8 +98,7 @@ static void prv_update_clock_state(const struct tm *local_time) {
   s_weekday = local_time->tm_wday >= 0 && local_time->tm_wday < (int)ARRAY_LENGTH(weekdays) ?
       weekdays[local_time->tm_wday] : "";
   static const char *const date_formats[DateFormatCount] = {"%d.%m.%y", "%m/%d/%y", "%y-%m-%d"};
-  const uint32_t date_format = (s_display_settings.options & DISPLAY_DATE_FORMAT_MASK) >>
-      DISPLAY_DATE_FORMAT_SHIFT;
+  const uint32_t date_format = settings_date_format();
   if (date_format >= DateFormatCount ||
       strftime(s_date_buffer, sizeof(s_date_buffer), date_formats[date_format], local_time) == 0) {
     snprintf(s_date_buffer, sizeof(s_date_buffer), "--.--.--");
@@ -303,7 +272,7 @@ static void prv_draw_header(GContext *ctx, int width) {
   const GRect header_cell = GRect(CONTENT_MARGIN, OUTER_MARGIN + 1,
                                   width - 2 * CONTENT_MARGIN, STATUS_HEIGHT);
   const int date_x = width / 2 + CELL_GAP / 2;
-  if (s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) {
+  if (settings_notifications_hidden()) {
     prv_draw_header_battery(ctx, header_cell);
   } else {
     prv_draw_header_notifications(ctx, header_cell, date_x);
@@ -377,7 +346,7 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 }
 
 static void prv_draw_time_indicators(GContext *ctx, int width) {
-  if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS)) {
+  if (!settings_notifications_hidden()) {
     const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
     icon_draw_battery(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
                                  BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
@@ -450,28 +419,14 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
                      InfoIconSunset, "SET", s_sunset_buffer);
 }
 
-static bool prv_is_sun_down(void) {
-  const struct tm *local_time = local_now();
-  const SunDay *day = local_time ? prv_sun_day_for_date(date_code(local_time)) : NULL;
-  if (!day || day->sunrise < 0 || day->sunset < 0 || day->sunrise == day->sunset) {
-    return false;
-  }
-  const int minutes = local_time->tm_hour * 60 + local_time->tm_min;
-  if (day->sunrise < day->sunset) {
-    return minutes >= day->sunset || minutes < day->sunrise;
-  }
-  // The selected time zone can put local daylight on both sides of midnight.
-  return minutes >= day->sunset && minutes < day->sunrise;
-}
-
 static bool prv_is_dark_theme(void) {
-  switch (s_display_settings.options & DISPLAY_THEME_MASK) {
+  switch (settings_theme()) {
     case DISPLAY_DARK_THEME:
       return true;
     case DISPLAY_QUIET_TIME_THEME:
       return quiet_time_is_active();
     case DISPLAY_SUNSET_THEME:
-      return prv_is_sun_down();
+      return sun_is_down();
     default:
       return false;
   }
@@ -490,8 +445,8 @@ static void prv_apply_theme(void) {
 }
 
 static void prv_apply_backlight(void) {
-  if (s_has_focus && !s_area_obstructed && (s_display_settings.options & BACKLIGHT_ENABLED)) {
-    light_set_color_rgb888(s_display_settings.options & BACKLIGHT_COLOR_MASK);
+  if (s_has_focus && !s_area_obstructed && settings_backlight_enabled()) {
+    light_set_color_rgb888(settings_backlight_color());
   } else {
     light_set_system_color();
   }
@@ -507,16 +462,17 @@ static void prv_send_display_state(void) {
   }
   if (s_backlight_reply_id != 0) {
     dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_REQUEST_ID, s_backlight_reply_id);
-    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, s_display_settings.options);
-    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, s_display_settings.custom_color);
+    const DisplaySettings settings = settings_get();
+    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_SETTING, settings.options);
+    dict_write_uint32(iterator, MESSAGE_KEY_BACKLIGHT_CUSTOM_COLOR, settings.custom_color);
     dict_write_uint8(iterator, MESSAGE_KEY_BACKLIGHT_STATUS, s_backlight_reply_status);
     const uint8_t dark_modes = (quiet_time_is_active() ? DARK_DURING_QUIET_TIME : 0) |
-        (prv_is_sun_down() ? DARK_WHILE_SUN_DOWN : 0);
+        (sun_is_down() ? DARK_WHILE_SUN_DOWN : 0);
     dict_write_uint8(iterator, MESSAGE_KEY_DISPLAY_DARK_MODES, dark_modes);
   }
   if (s_notification_setting_pending) {
     dict_write_uint8(iterator, MESSAGE_KEY_NOTIFICATION_ENABLED,
-                     !(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS));
+                     !settings_notifications_hidden());
   }
   if (app_message_outbox_send() == APP_MSG_OK) {
     s_outbox_busy = true;
@@ -535,15 +491,6 @@ static bool prv_is_sun_value_tuple(const Tuple *tuple) {
       (tuple->type == TUPLE_INT || tuple->value->uint32 <= INT32_MAX);
 }
 
-static bool prv_valid_display_settings(DisplaySettings settings) {
-  return settings.options <= DISPLAY_SETTINGS_MASK &&
-      (settings.options & DISPLAY_DATE_FORMAT_MASK) <
-          ((uint32_t)DateFormatCount << DISPLAY_DATE_FORMAT_SHIFT) &&
-      settings.custom_color <= BACKLIGHT_COLOR_MASK &&
-      ((settings.options & BACKLIGHT_PRESET_SELECTED) ||
-       (settings.options & BACKLIGHT_COLOR_MASK) == settings.custom_color);
-}
-
 static BacklightStatus prv_set_display_settings(const Tuple *options, const Tuple *custom_color) {
   if (!prv_is_32bit_integer_tuple(options) ||
       (custom_color && !prv_is_32bit_integer_tuple(custom_color))) {
@@ -554,17 +501,8 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
     .custom_color = custom_color ? custom_color->value->uint32 :
         options->value->uint32 & BACKLIGHT_COLOR_MASK,
   };
-  if (!prv_valid_display_settings(settings)) {
-    return BacklightStatusInvalid;
-  }
-  const uint32_t changes = s_display_settings.options ^ settings.options;
-  if (!changes && s_display_settings.custom_color == settings.custom_color) {
-    return BacklightStatusOk;
-  }
-  if (persist_write_data(PERSIST_KEY_DISPLAY, &settings, sizeof(settings)) != sizeof(settings)) {
-    return BacklightStatusStorageError;
-  }
-  s_display_settings = settings;
+  uint32_t changes;
+  const BacklightStatus status = settings_update(settings, &changes);
   if (changes & DISPLAY_THEME_MASK) {
     prv_apply_theme();
   }
@@ -583,7 +521,7 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
     }
     prv_mark_dirty();
   }
-  return BacklightStatusOk;
+  return status;
 }
 
 static void prv_handle_backlight_request(DictionaryIterator *iterator, const Tuple *request) {
@@ -605,7 +543,7 @@ typedef enum {
 
 static void prv_request_sun_times(SunRequestReason reason) {
   if (s_outbox_busy || s_current_date == 0 ||
-      s_sun_days[0].date == s_current_date ||
+      sun_first_date() == s_current_date ||
       (reason == SunRequestTick && !connection_service_peek_pebble_app_connection())) {
     return;
   }
@@ -694,7 +632,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     prv_sync_with_phone(SunRequestJsReady);
   }
   const Tuple *count = dict_find(iterator, MESSAGE_KEY_NOTIFICATION_COUNT);
-  if (!(s_display_settings.options & DISPLAY_HIDE_NOTIFICATIONS) &&
+  if (!settings_notifications_hidden() &&
       prv_is_32bit_integer_tuple(count)) {
     const int32_t value = count->value->int32;
     if ((value >= 0 && value <= NOTIFICATION_COUNT_LIMIT) ||
@@ -717,7 +655,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
   const int32_t sunrise = sunrise_tuple->value->int32;
   const int32_t sunset = sunset_tuple->value->int32;
   const int32_t date = date_tuple->value->int32;
-  if (!prv_valid_sun_minutes(sunrise, sunset) || date <= 0) {
+  if (!sun_valid_minutes(sunrise, sunset) || date <= 0) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data");
     return;
   }
@@ -734,25 +672,12 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
       APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast size");
       return;
     }
-    for (size_t i = 1; i < SUN_FORECAST_DAYS; ++i) {
-      const uint8_t *bytes = forecast->value->data + (i - 1) * SUN_DAY_BYTES;
-      const uint32_t day = bytes[0] | ((uint32_t)bytes[1] << 8) |
-          ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
-      const int32_t rise = (bytes[4] | (bytes[5] << 8)) - 1;
-      const int32_t set = (bytes[6] | (bytes[7] << 8)) - 1;
-      if (day > INT32_MAX || day <= (uint32_t)days[i - 1].date ||
-          !prv_valid_sun_minutes(rise, set)) {
-        APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast day");
-        return;
-      }
-      days[i] = (SunDay){day, rise, set};
+    if (!sun_decode_forecast(forecast->value->data, days)) {
+      APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun forecast day");
+      return;
     }
   }
-  memcpy(s_sun_days, days, sizeof(s_sun_days));
-  if (persist_write_data(PERSIST_KEY_SUN_FORECAST, days, sizeof(days)) !=
-      (int)sizeof(days)) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "Could not store sun forecast");
-  }
+  sun_store(days);
   prv_refresh_sun_buffers();
   prv_apply_theme();
   prv_mark_dirty();
@@ -778,25 +703,6 @@ static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult rea
   // The minute tick retries a failed setting without a continuous send loop.
   if (settings_waiting) {
     prv_send_display_state();
-  }
-}
-
-static void prv_load_persisted_sun(void) {
-  if (persist_read_data(PERSIST_KEY_SUN_FORECAST, s_sun_days,
-                        sizeof(s_sun_days)) == (int)sizeof(s_sun_days)) {
-    return;
-  }
-  memset(s_sun_days, 0, sizeof(s_sun_days));
-  // Keep the saved times available on the day the watchface is upgraded.
-  if (persist_exists(PERSIST_KEY_SUN_DATE) &&
-      persist_exists(PERSIST_KEY_SUNRISE_MINUTES) &&
-      persist_exists(PERSIST_KEY_SUNSET_MINUTES)) {
-    const int32_t date = persist_read_int(PERSIST_KEY_SUN_DATE);
-    const int32_t sunrise = persist_read_int(PERSIST_KEY_SUNRISE_MINUTES);
-    const int32_t sunset = persist_read_int(PERSIST_KEY_SUNSET_MINUTES);
-    if (date > 0 && prv_valid_sun_minutes(sunrise, sunset)) {
-      s_sun_days[0] = (SunDay){date, sunrise, sunset};
-    }
   }
 }
 
@@ -862,25 +768,9 @@ static void prv_area_did_change(void *context) {
   prv_apply_backlight();
 }
 
-static void prv_load_display_settings(void) {
-  const int size = persist_get_size(PERSIST_KEY_DISPLAY);
-  DisplaySettings settings;
-  if (size == sizeof(uint32_t)) {
-    // Older versions stored a single color, so use it as the initial custom color.
-    settings.options = (uint32_t)persist_read_int(PERSIST_KEY_DISPLAY);
-    settings.custom_color = settings.options & BACKLIGHT_COLOR_MASK;
-  } else if (size != sizeof(settings) ||
-             persist_read_data(PERSIST_KEY_DISPLAY, &settings, sizeof(settings)) != sizeof(settings)) {
-    return;
-  }
-  if (prv_valid_display_settings(settings)) {
-    s_display_settings = settings;
-  }
-}
-
 static void prv_init(void) {
-  prv_load_persisted_sun();
-  prv_load_display_settings();
+  sun_load();
+  settings_load();
   // Upgrades from the cached-count build can still have a saved notification count.
   if (persist_exists(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE)) {
     persist_delete(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE);
