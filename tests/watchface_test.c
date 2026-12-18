@@ -6,6 +6,7 @@
 #include "../src/c/icons.c"
 #include "../src/c/main.c"
 #include "../src/c/pixel_font.c"
+#include "../src/c/time_util.c"
 #undef main
 
 #define CHECK(condition) do { \

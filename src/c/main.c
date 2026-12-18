@@ -10,6 +10,7 @@
 #include "persist_keys.h"
 #include "pixel_font.h"
 #include "protocol.h"
+#include "time_util.h"
 
 #define SUN_FIRST_RETRY_SECONDS (15 * 60)
 #define SUN_LATER_RETRY_SECONDS (60 * 60)
@@ -78,24 +79,12 @@ static void prv_update_notification_count(int32_t count) {
   }
 }
 
-static int32_t prv_date_code(const struct tm *local_time) {
-  return (local_time->tm_year + 1900) * 10000 +
-      (local_time->tm_mon + 1) * 100 + local_time->tm_mday;
-}
-
 static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
-  if (size < 6 || minutes < 0 || minutes >= 24 * 60) {
+  if (size < 6 || !valid_day_minutes(minutes)) {
     snprintf(buffer, size, "--:--");
     return;
   }
-
-  int hour = minutes / 60;
-  if (!clock_is_24h_style()) {
-    hour %= 12;
-    if (hour == 0) {
-      hour = 12;
-    }
-  }
+  const int hour = display_hour(minutes / 60);
   snprintf(buffer, size, "%02d:%02ld", hour, (long)(minutes % 60));
 }
 
@@ -112,27 +101,24 @@ static const SunDay *prv_sun_day_for_date(int32_t date) {
 
 static void prv_refresh_sun_buffers(void) {
   const SunDay *day = prv_sun_day_for_date(s_current_date);
-  prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer), day ? day->sunrise : -1);
-  prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer), day ? day->sunset : -1);
+  prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
+                      day ? day->sunrise : NO_SUN_EVENT);
+  prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
+                      day ? day->sunset : NO_SUN_EVENT);
 }
 
 static bool prv_valid_sun_minutes(int32_t sunrise, int32_t sunset) {
-  return (sunrise >= 0 && sunrise < 24 * 60 &&
-          sunset >= 0 && sunset < 24 * 60) ||
-      (sunrise == -1 && sunset == -1);
+  return (valid_day_minutes(sunrise) && valid_day_minutes(sunset)) ||
+      (sunrise == NO_SUN_EVENT && sunset == NO_SUN_EVENT);
 }
 
 static void prv_update_clock_state(const struct tm *local_time) {
-  int hour = local_time->tm_hour;
-  if (!clock_is_24h_style()) {
-    hour %= 12;
-    if (hour == 0) {
-      hour = 12;
-    }
+  const int hour = display_hour(local_time->tm_hour);
+  if (clock_is_24h_style()) {
+    s_ampm_buffer[0] = '\0';
+  } else {
     snprintf(s_ampm_buffer, sizeof(s_ampm_buffer),
              local_time->tm_hour < 12 ? "AM" : "PM");
-  } else {
-    s_ampm_buffer[0] = '\0';
   }
 
   snprintf(s_time_buffer, sizeof(s_time_buffer), "%02d%02d", hour,
@@ -148,7 +134,7 @@ static void prv_update_clock_state(const struct tm *local_time) {
       strftime(s_date_buffer, sizeof(s_date_buffer), date_formats[date_format], local_time) == 0) {
     snprintf(s_date_buffer, sizeof(s_date_buffer), "--.--.--");
   }
-  s_current_date = prv_date_code(local_time);
+  s_current_date = date_code(local_time);
   prv_refresh_sun_buffers();
 }
 
@@ -465,9 +451,8 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
 }
 
 static bool prv_is_sun_down(void) {
-  const time_t now = time(NULL);
-  const struct tm *local_time = localtime(&now);
-  const SunDay *day = local_time ? prv_sun_day_for_date(prv_date_code(local_time)) : NULL;
+  const struct tm *local_time = local_now();
+  const SunDay *day = local_time ? prv_sun_day_for_date(date_code(local_time)) : NULL;
   if (!day || day->sunrise < 0 || day->sunset < 0 || day->sunrise == day->sunset) {
     return false;
   }
@@ -592,8 +577,7 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
     prv_apply_backlight();
   }
   if (changes & DISPLAY_DATE_FORMAT_MASK) {
-    const time_t now = time(NULL);
-    const struct tm *local_time = localtime(&now);
+    const struct tm *local_time = local_now();
     if (local_time) {
       prv_update_clock_state(local_time);
     }
@@ -901,8 +885,7 @@ static void prv_init(void) {
   if (persist_exists(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE)) {
     persist_delete(PERSIST_KEY_LEGACY_NOTIFICATION_CACHE);
   }
-  time_t now = time(NULL);
-  struct tm *local_time = localtime(&now);
+  const struct tm *local_time = local_now();
   if (local_time) {
     prv_update_clock_state(local_time);
   }
