@@ -3,6 +3,8 @@
 
 // Keep private handlers private. The linker drops the unused watch UI and event loop.
 #define main watchface_main
+#include "../src/c/appearance.c"
+#include "../src/c/face_state.c"
 #include "../src/c/icons.c"
 #include "../src/c/main.c"
 #include "../src/c/pixel_font.c"
@@ -64,12 +66,12 @@ static void test_heart_rate(void) {
   pulse = 72;
   steps = 1234;
   prv_health_handler(HealthEventSignificantUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "--") && !strcmp(s_steps_buffer, "1234"));
+  CHECK(!strcmp(s_face.heart, "--") && !strcmp(s_face.steps, "1234"));
 
   pulse_available = true;
   steps = 5678;
   prv_health_handler(HealthEventHeartRateUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "72") && !strcmp(s_steps_buffer, "1234"));
+  CHECK(!strcmp(s_face.heart, "72") && !strcmp(s_face.steps, "1234"));
   CHECK(redraws == 2);
   const unsigned before = redraws;
   prv_health_handler(HealthEventHeartRateUpdate, NULL);
@@ -77,18 +79,18 @@ static void test_heart_rate(void) {
 
   pulse = 108;
   prv_health_handler(HealthEventMovementUpdate, NULL);
-  CHECK(!strcmp(s_steps_buffer, "5678") && !strcmp(s_heart_buffer, "72"));
+  CHECK(!strcmp(s_face.steps, "5678") && !strcmp(s_face.heart, "72"));
   prv_health_handler(HealthEventHeartRateUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "108"));
+  CHECK(!strcmp(s_face.heart, "108"));
   pulse = 0;
   prv_health_handler(HealthEventHeartRateUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "--"));
+  CHECK(!strcmp(s_face.heart, "--"));
   pulse = 85;
   prv_health_handler(HealthEventSignificantUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "85"));
+  CHECK(!strcmp(s_face.heart, "85"));
   pulse_available = false;
   prv_health_handler(HealthEventHeartRateUpdate, NULL);
-  CHECK(!strcmp(s_heart_buffer, "--"));
+  CHECK(!strcmp(s_face.heart, "--"));
   s_canvas_layer = NULL;
   puts("PASS Heart rate changes, unavailable data and independent step updates");
 }
@@ -130,38 +132,38 @@ static void test_clock(void) {
   use_24h = false;
   today.tm_hour = 0;
   today.tm_min = 5;
-  prv_update_clock_state(&today);
-  CHECK(!strcmp(s_time_buffer, "1205") && !strcmp(s_ampm_buffer, "AM"));
-  CHECK(!strcmp(s_sunrise_buffer, "12:05") && !strcmp(s_sunset_buffer, "12:05"));
+  face_state_update_clock(&today);
+  CHECK(!strcmp(s_face.time, "1205") && !strcmp(s_face.ampm, "AM"));
+  CHECK(!strcmp(s_face.sunrise, "12:05") && !strcmp(s_face.sunset, "12:05"));
   today.tm_hour = 12;
-  prv_update_clock_state(&today);
-  CHECK(!strcmp(s_time_buffer, "1205") && !strcmp(s_ampm_buffer, "PM"));
+  face_state_update_clock(&today);
+  CHECK(!strcmp(s_face.time, "1205") && !strcmp(s_face.ampm, "PM"));
   use_24h = true;
   today.tm_hour = 0;
-  prv_update_clock_state(&today);
-  CHECK(!strcmp(s_time_buffer, "0005") && !s_ampm_buffer[0]);
-  CHECK(!strcmp(s_sunrise_buffer, "00:05") && !strcmp(s_sunset_buffer, "12:05"));
+  face_state_update_clock(&today);
+  CHECK(!strcmp(s_face.time, "0005") && !s_face.ampm[0]);
+  CHECK(!strcmp(s_face.sunrise, "00:05") && !strcmp(s_face.sunset, "12:05"));
   puts("PASS Midnight, noon and sun time formatting");
 
   static const char *const weekdays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
   for (int day = 0; day < 7; ++day) {
     today.tm_wday = day;
-    prv_update_clock_state(&today);
-    CHECK(!strcmp(s_weekday, weekdays[day]));
+    face_state_update_clock(&today);
+    CHECK(!strcmp(s_face.weekday, weekdays[day]));
   }
   today.tm_wday = 7;
-  prv_update_clock_state(&today);
-  CHECK(!strcmp(s_weekday, ""));
+  face_state_update_clock(&today);
+  CHECK(!strcmp(s_face.weekday, ""));
   today.tm_wday = 2;
 
   static const char *const dates[] = {"21.05.30", "05/21/30", "30-05-21"};
   for (uint32_t format = 0; format < ARRAY_LENGTH(dates); ++format) {
     s_display_settings.options = format << DISPLAY_DATE_FORMAT_SHIFT;
-    prv_update_clock_state(&today);
-    CHECK(!strcmp(s_date_buffer, dates[format]));
+    face_state_update_clock(&today);
+    CHECK(!strcmp(s_face.date, dates[format]));
   }
   s_display_settings.options = 0;
-  prv_update_clock_state(&today);
+  face_state_update_clock(&today);
   puts("PASS English weekdays and date formats");
 }
 
@@ -184,7 +186,7 @@ static void test_storage(void) {
                                               BACKLIGHT_ENABLED | 0x123456}}};
   static Tuple color = {.type = TUPLE_UINT, .length = 4, .value = {{.uint32 = 0x123456}}};
   s_display_settings = (DisplaySettings){0xABCDEF, 0xABCDEF};
-  s_notification_count = 7;
+  s_face.notification_count = 7;
   s_notification_setting_pending = false;
   prv_did_focus_handler(true);
   color.value->uint32 = 0xABCDEF;
@@ -196,14 +198,14 @@ static void test_storage(void) {
   write_result = sizeof(saved) - 1;
   CHECK(prv_set_display_settings(&options, &color) == BacklightStatusStorageError);
   CHECK(s_display_settings.options == 0xABCDEF && s_display_settings.custom_color == 0xABCDEF);
-  CHECK(s_notification_count == 7 && !s_notification_setting_pending);
+  CHECK(s_face.notification_count == 7 && !s_notification_setting_pending);
   CHECK(background.argb == GColorWhite.argb && backlight == UINT32_MAX);
 
   write_result = sizeof(saved);
   CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
   CHECK(saved.options == options.value->uint32 && saved.custom_color == 0x123456);
   CHECK(background.argb == GColorBlack.argb && backlight == 0x123456);
-  CHECK(s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE && s_notification_setting_pending);
+  CHECK(s_face.notification_count == NOTIFICATION_COUNT_UNAVAILABLE && s_notification_setting_pending);
   CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
   CHECK(writes == 3);
 
@@ -214,7 +216,7 @@ static void test_storage(void) {
   options.value->uint32 |= (uint32_t)DateFormatMonthDayYear << DISPLAY_DATE_FORMAT_SHIFT;
   CHECK(prv_set_display_settings(&options, &color) == BacklightStatusOk);
   CHECK(writes == 4 && saved.options == options.value->uint32);
-  CHECK(!strcmp(s_date_buffer, "05/21/30"));
+  CHECK(!strcmp(s_face.date, "05/21/30"));
   puts("PASS Settings validation, storage failure, retry and duplicate writes");
 
   prv_will_focus_handler(false);
@@ -266,7 +268,7 @@ static void advance_minutes(int minutes) {
 
 static void test_reconnect(void) {
   s_display_settings.options = 0;
-  s_notification_count = 17;
+  s_face.notification_count = 17;
   s_notification_setting_pending = false;
   s_sun_days[0] = (SunDay){20300520, 360, 1200};
   s_sun_days[1] = (SunDay){20300521, 361, 1201};
@@ -275,9 +277,9 @@ static void test_reconnect(void) {
   now = 8 * 3600;
   connected = false;
   prv_connection_handler(false);
-  CHECK(s_notification_count == NOTIFICATION_COUNT_UNAVAILABLE);
+  CHECK(s_face.notification_count == NOTIFICATION_COUNT_UNAVAILABLE);
   prv_tick_handler(&today, MINUTE_UNIT);
-  CHECK(sends == 0 && !strcmp(s_sunrise_buffer, "06:01"));
+  CHECK(sends == 0 && !strcmp(s_face.sunrise, "06:01"));
 
   connected = true;
   prv_connection_handler(true);

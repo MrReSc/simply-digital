@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "appearance.h"
+#include "face_state.h"
 #include "icons.h"
 #include "layout.h"
 #include "persist_keys.h"
@@ -24,31 +26,16 @@ static GFont s_time_font;
 static GFont s_header_font;
 static GFont s_info_font;
 static GFont s_info_font_large;
-static GColor s_foreground_color;
-static GColor s_background_color;
 
-static char s_time_buffer[5] = "0000";
-static const char *s_weekday = "";
-static char s_date_buffer[10] = "--.--.--";
-static char s_ampm_buffer[8] = "";
-static char s_steps_buffer[12] = "--";
-static char s_heart_buffer[12] = "--";
-static char s_sunrise_buffer[8] = "--:--";
-static char s_sunset_buffer[8] = "--:--";
 
-static int32_t s_current_date;
 static int32_t s_last_sun_request_date;
 static time_t s_last_sun_request_time;
 static time_t s_sun_retry_delay;
-static uint8_t s_battery_percent;
-static int32_t s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
 static bool s_notification_setting_pending = true;
 static bool s_health_subscribed;
 static bool s_outbox_busy;
 static uint32_t s_backlight_reply_id;
 static BacklightStatus s_backlight_reply_status;
-static bool s_has_focus;
-static bool s_area_obstructed;
 
 static void prv_mark_dirty(void) {
   if (s_canvas_layer) {
@@ -57,100 +44,15 @@ static void prv_mark_dirty(void) {
 }
 
 static void prv_update_notification_count(int32_t count) {
-  if (s_notification_count != count) {
-    s_notification_count = count;
-    if (!settings_notifications_hidden()) {
-      prv_mark_dirty();
-    }
+  if (face_state_set_notification_count(count) && !settings_notifications_hidden()) {
+    prv_mark_dirty();
   }
 }
 
-static void prv_format_sun_time(char *buffer, size_t size, int32_t minutes) {
-  if (size < 6 || !valid_day_minutes(minutes)) {
-    snprintf(buffer, size, "--:--");
-    return;
+static void prv_apply_theme(void) {
+  if (appearance_apply_theme()) {
+    prv_mark_dirty();
   }
-  const int hour = display_hour(minutes / 60);
-  snprintf(buffer, size, "%02d:%02ld", hour, (long)(minutes % 60));
-}
-
-static void prv_refresh_sun_buffers(void) {
-  const SunDay *day = sun_day_for_date(s_current_date);
-  prv_format_sun_time(s_sunrise_buffer, sizeof(s_sunrise_buffer),
-                      day ? day->sunrise : NO_SUN_EVENT);
-  prv_format_sun_time(s_sunset_buffer, sizeof(s_sunset_buffer),
-                      day ? day->sunset : NO_SUN_EVENT);
-}
-
-static void prv_update_clock_state(const struct tm *local_time) {
-  const int hour = display_hour(local_time->tm_hour);
-  if (clock_is_24h_style()) {
-    s_ampm_buffer[0] = '\0';
-  } else {
-    snprintf(s_ampm_buffer, sizeof(s_ampm_buffer),
-             local_time->tm_hour < 12 ? "AM" : "PM");
-  }
-
-  snprintf(s_time_buffer, sizeof(s_time_buffer), "%02d%02d", hour,
-           local_time->tm_min);
-  // The pixel font has no accented letters, so localized names would lose glyphs.
-  static const char *const weekdays[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-  s_weekday = local_time->tm_wday >= 0 && local_time->tm_wday < (int)ARRAY_LENGTH(weekdays) ?
-      weekdays[local_time->tm_wday] : "";
-  static const char *const date_formats[DateFormatCount] = {"%d.%m.%y", "%m/%d/%y", "%y-%m-%d"};
-  const uint32_t date_format = settings_date_format();
-  if (date_format >= DateFormatCount ||
-      strftime(s_date_buffer, sizeof(s_date_buffer), date_formats[date_format], local_time) == 0) {
-    snprintf(s_date_buffer, sizeof(s_date_buffer), "--.--.--");
-  }
-  s_current_date = date_code(local_time);
-  prv_refresh_sun_buffers();
-}
-
-static bool prv_update_battery_state(BatteryChargeState state) {
-  const uint8_t percent = state.charge_percent > 100 ? 100 : state.charge_percent;
-  const bool changed = s_battery_percent != percent;
-  s_battery_percent = percent;
-  return changed;
-}
-
-static bool prv_update_health_state(bool update_steps, bool update_heart) {
-  char steps_text[sizeof(s_steps_buffer)] = "--";
-  char heart_text[sizeof(s_heart_buffer)] = "--";
-#ifdef PBL_HEALTH
-  const time_t now = time(NULL);
-  if (update_steps) {
-    const HealthServiceAccessibilityMask steps_access =
-        health_service_metric_accessible(HealthMetricStepCount, time_start_of_today(), now);
-    if ((steps_access & HealthServiceAccessibilityMaskAvailable) != 0) {
-      const int32_t steps = health_service_sum_today(HealthMetricStepCount);
-      snprintf(steps_text, sizeof(steps_text), "%ld", (long)steps);
-    }
-  }
-
-  if (update_heart) {
-    // The SDK filters this metric to readings at most 15 minutes old. When the
-    // sensor is off or the watch is not worn, the minute tick therefore falls
-    // back to dashes without tracking sample age here.
-    const HealthServiceAccessibilityMask heart_access =
-        health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
-    if ((heart_access & HealthServiceAccessibilityMaskAvailable) != 0) {
-      const int32_t heart_rate = health_service_peek_current_value(HealthMetricHeartRateBPM);
-      if (heart_rate > 0) {
-        snprintf(heart_text, sizeof(heart_text), "%ld", (long)heart_rate);
-      }
-    }
-  }
-#endif
-  const bool steps_changed = update_steps && strcmp(s_steps_buffer, steps_text) != 0;
-  const bool heart_changed = update_heart && strcmp(s_heart_buffer, heart_text) != 0;
-  if (steps_changed) {
-    memcpy(s_steps_buffer, steps_text, sizeof(s_steps_buffer));
-  }
-  if (heart_changed) {
-    memcpy(s_heart_buffer, heart_text, sizeof(s_heart_buffer));
-  }
-  return steps_changed || heart_changed;
 }
 
 static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
@@ -164,12 +66,12 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
     font = s_info_font;
   }
   pixel_text_draw(ctx, label, GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
-                      s_foreground_color);
+                      appearance_foreground());
   // Every icon uses y+10 as its lowest ink row. Its bottom stays aligned with
   // the visible baseline of the adjacent status value.
   const GPoint icon_origin = GPoint(cell.origin.x, cell.origin.y + ICON_Y);
-  icon_draw_info(ctx, icon, icon_origin, s_foreground_color, s_background_color);
-  graphics_context_set_text_color(ctx, s_foreground_color);
+  icon_draw_info(ctx, icon, icon_origin, appearance_foreground(), appearance_background());
+  graphics_context_set_text_color(ctx, appearance_foreground());
   graphics_draw_text(ctx, value, font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET,
                            cell.origin.y + VALUE_Y, value_width,
@@ -179,8 +81,8 @@ static void prv_draw_info_cell(GContext *ctx, GRect cell, InfoIcon icon,
 
 static void prv_draw_header_notifications(GContext *ctx, GRect cell, int date_x) {
   char count[5] = "--";
-  if (s_notification_count != NOTIFICATION_COUNT_UNAVAILABLE) {
-    const uint8_t notification_count = (uint8_t)s_notification_count;
+  if (face_state()->notification_count != NOTIFICATION_COUNT_UNAVAILABLE) {
+    const uint8_t notification_count = (uint8_t)face_state()->notification_count;
     snprintf(count, sizeof(count), "%u%s", (unsigned int)notification_count,
              notification_count == NOTIFICATION_COUNT_LIMIT ? "+" : "");
   }
@@ -190,15 +92,15 @@ static void prv_draw_header_notifications(GContext *ctx, GRect cell, int date_x)
 
 static void prv_draw_header_battery(GContext *ctx, GRect cell) {
   char percent[5];
-  snprintf(percent, sizeof(percent), "%u%%", (unsigned int)s_battery_percent);
+  snprintf(percent, sizeof(percent), "%u%%", (unsigned int)face_state()->battery_percent);
   const GSize text_size = graphics_text_layout_get_content_size(
       percent, s_header_font, GRect(0, 0, 70, cell.size.h),
       GTextOverflowModeFill, GTextAlignmentLeft);
   pixel_text_draw(ctx, "BAT", GPoint(cell.origin.x, cell.origin.y + LABEL_Y),
-                      s_foreground_color);
+                      appearance_foreground());
   icon_draw_battery(ctx, GRect(cell.origin.x, cell.origin.y + ICON_Y + 1, 16, 10),
-                    s_battery_percent, s_foreground_color);
-  graphics_context_set_text_color(ctx, s_foreground_color);
+                    face_state()->battery_percent, appearance_foreground());
+  graphics_context_set_text_color(ctx, appearance_foreground());
   graphics_draw_text(ctx, percent, s_header_font,
                      GRect(cell.origin.x + INFO_VALUE_X_OFFSET, cell.origin.y + VALUE_Y,
                            text_size.w + 2, text_size.h + 2),
@@ -227,7 +129,7 @@ static void prv_draw_date_separator(GContext *ctx, char separator, GPoint origin
 }
 
 static int prv_header_text_width(const char *text, size_t length) {
-  char prefix[sizeof(s_date_buffer)];
+  char prefix[sizeof(face_state()->date)];
   const size_t count = length < sizeof(prefix) - 1 ? length : sizeof(prefix) - 1;
   memcpy(prefix, text, count);
   prefix[count] = '\0';
@@ -240,16 +142,16 @@ static int prv_header_text_width(const char *text, size_t length) {
 // keeps the digit positions of the dotted date and only draws its own
 // separator shape in the space a dot would take.
 static void prv_draw_date(GContext *ctx, GRect box) {
-  graphics_context_set_text_color(ctx, s_foreground_color);
-  graphics_context_set_fill_color(ctx, s_foreground_color);
-  const char separator = s_date_buffer[2];
-  if (separator == '.' || strlen(s_date_buffer) != 8) {
-    graphics_draw_text(ctx, s_date_buffer, s_header_font, box,
+  graphics_context_set_text_color(ctx, appearance_foreground());
+  graphics_context_set_fill_color(ctx, appearance_foreground());
+  const char separator = face_state()->date[2];
+  if (separator == '.' || strlen(face_state()->date) != 8) {
+    graphics_draw_text(ctx, face_state()->date, s_header_font, box,
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
     return;
   }
-  char dotted[sizeof(s_date_buffer)];
-  memcpy(dotted, s_date_buffer, sizeof(dotted));
+  char dotted[sizeof(face_state()->date)];
+  memcpy(dotted, face_state()->date, sizeof(dotted));
   dotted[2] = '.';
   dotted[5] = '.';
   int previous_end = 0;
@@ -277,10 +179,10 @@ static void prv_draw_header(GContext *ctx, int width) {
   } else {
     prv_draw_header_notifications(ctx, header_cell, date_x);
   }
-  pixel_text_draw(ctx, s_weekday,
-                      GPoint(date_x, header_cell.origin.y + LABEL_Y), s_foreground_color);
+  pixel_text_draw(ctx, face_state()->weekday,
+                      GPoint(date_x, header_cell.origin.y + LABEL_Y), appearance_foreground());
   icon_draw_calendar(ctx, GPoint(date_x, header_cell.origin.y + ICON_Y),
-                     s_foreground_color, s_background_color);
+                     appearance_foreground(), appearance_background());
   const int value_x = date_x + DATE_VALUE_X_OFFSET;
   prv_draw_date(ctx, GRect(value_x, header_cell.origin.y + VALUE_Y,
                            width - OUTER_MARGIN - 1 - value_x, STATUS_HEIGHT));
@@ -306,8 +208,8 @@ static void prv_draw_time(GContext *ctx, GRect area) {
   const int minutes_x = colon_x + COLON_SIZE + COLON_GAP;
   const int digit_slots[] = {0, TIME_DIGIT_PITCH, minutes_x,
                              minutes_x + TIME_DIGIT_PITCH};
-  const int first_digit = s_time_buffer[0] - '0';
-  const int minute_tens = s_time_buffer[2] - '0';
+  const int first_digit = face_state()->time[0] - '0';
+  const int minute_tens = face_state()->time[2] - '0';
   const int leading_space = TIME_DIGIT_WIDTH - ink[first_digit].width;
   const int visible_width = minutes_x + pair_width - leading_space;
   const int x = area.origin.x + (area.size.w - visible_width) / 2 - leading_space;
@@ -317,7 +219,7 @@ static void prv_draw_time(GContext *ctx, GRect area) {
   int top = ink[first_digit].top;
   int bottom = ink[first_digit].bottom;
   for (size_t i = 1; i < ARRAY_LENGTH(digit_slots); ++i) {
-    const int digit = s_time_buffer[i] - '0';
+    const int digit = face_state()->time[i] - '0';
     if (ink[digit].top < top) {
       top = ink[digit].top;
     }
@@ -329,16 +231,16 @@ static void prv_draw_time(GContext *ctx, GRect area) {
   const int text_y = area.origin.y + (area.size.h - visible_height) / 2 - top;
   const int dot_y = text_y + top + (visible_height - COLON_SIZE) / 2;
 
-  graphics_context_set_text_color(ctx, s_foreground_color);
+  graphics_context_set_text_color(ctx, appearance_foreground());
   for (size_t i = 0; i < ARRAY_LENGTH(digit_slots); ++i) {
-    const char glyph[] = {s_time_buffer[i], '\0'};
+    const char glyph[] = {face_state()->time[i], '\0'};
     const int digit = glyph[0] - '0';
     const int glyph_x = x + digit_slots[i] + TIME_DIGIT_WIDTH - ink[digit].right;
     graphics_draw_text(ctx, glyph, s_time_font,
                        GRect(glyph_x, text_y, 70, 110),
                        GTextOverflowModeFill, GTextAlignmentLeft, NULL);
   }
-  graphics_context_set_fill_color(ctx, s_foreground_color);
+  graphics_context_set_fill_color(ctx, appearance_foreground());
   graphics_fill_rect(ctx, GRect(dot_x, dot_y - COLON_DOT_OFFSET,
                                 COLON_SIZE, COLON_SIZE), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(dot_x, dot_y + COLON_DOT_OFFSET,
@@ -347,22 +249,22 @@ static void prv_draw_time(GContext *ctx, GRect area) {
 
 static void prv_draw_time_indicators(GContext *ctx, int width) {
   if (!settings_notifications_hidden()) {
-    const bool low_battery = s_battery_percent < LOW_BATTERY_PERCENT;
+    const bool low_battery = face_state()->battery_percent < LOW_BATTERY_PERCENT;
     icon_draw_battery(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
                                  BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
-                      s_battery_percent, low_battery ? GColorRed : s_foreground_color);
+                      face_state()->battery_percent, low_battery ? GColorRed : appearance_foreground());
   }
 
-  const char *indicator = s_ampm_buffer[0] == '\0' ? "24H" : s_ampm_buffer;
+  const char *indicator = face_state()->ampm[0] == '\0' ? "24H" : face_state()->ampm;
   const int indicator_width = pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
   const int indicator_x = width - CONTENT_MARGIN - indicator_width;
-  graphics_context_set_fill_color(ctx, s_foreground_color);
+  graphics_context_set_fill_color(ctx, appearance_foreground());
   graphics_fill_rect(ctx, GRect(indicator_x, TIME_INDICATOR_Y, indicator_width,
                                 TIME_INDICATOR_HEIGHT),
                      0, GCornerNone);
   pixel_text_draw(ctx, indicator,
                       GPoint(indicator_x + TIME_INDICATOR_PADDING,
-                             TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), s_background_color);
+                             TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), appearance_background());
 }
 
 static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
@@ -378,9 +280,9 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   const GRect time_area = GRect(CONTENT_MARGIN, time_top, content_width,
                                 time_bottom - time_top);
 
-  graphics_context_set_fill_color(ctx, s_background_color);
+  graphics_context_set_fill_color(ctx, appearance_background());
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-  graphics_context_set_stroke_color(ctx, s_foreground_color);
+  graphics_context_set_stroke_color(ctx, appearance_foreground());
   graphics_context_set_stroke_width(ctx, 1);
   graphics_context_set_antialiased(ctx, false);
   graphics_draw_round_rect(ctx, GRect(OUTER_MARGIN, OUTER_MARGIN,
@@ -404,52 +306,19 @@ static void prv_canvas_update_proc(Layer *layer, GContext *ctx) {
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN, first_info_y,
                            cell_width, INFO_HEIGHT),
-                     InfoIconSteps, "STEP", s_steps_buffer);
+                     InfoIconSteps, "STEP", face_state()->steps);
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
                            first_info_y, cell_width, INFO_HEIGHT),
-                     InfoIconHeart, "BPM", s_heart_buffer);
+                     InfoIconHeart, "BPM", face_state()->heart);
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN, second_info_y,
                            cell_width, INFO_HEIGHT),
-                     InfoIconSunrise, "RISE", s_sunrise_buffer);
+                     InfoIconSunrise, "RISE", face_state()->sunrise);
   prv_draw_info_cell(ctx,
                      GRect(CONTENT_MARGIN + cell_width + CELL_GAP,
                            second_info_y, cell_width, INFO_HEIGHT),
-                     InfoIconSunset, "SET", s_sunset_buffer);
-}
-
-static bool prv_is_dark_theme(void) {
-  switch (settings_theme()) {
-    case DISPLAY_DARK_THEME:
-      return true;
-    case DISPLAY_QUIET_TIME_THEME:
-      return quiet_time_is_active();
-    case DISPLAY_SUNSET_THEME:
-      return sun_is_down();
-    default:
-      return false;
-  }
-}
-
-static void prv_apply_theme(void) {
-  const bool dark = prv_is_dark_theme();
-  const GColor background = dark ? GColorBlack : GColorWhite;
-  if (s_background_color.argb == background.argb) {
-    return;
-  }
-  s_foreground_color = dark ? GColorWhite : GColorBlack;
-  s_background_color = background;
-  window_set_background_color(s_main_window, s_background_color);
-  prv_mark_dirty();
-}
-
-static void prv_apply_backlight(void) {
-  if (s_has_focus && !s_area_obstructed && settings_backlight_enabled()) {
-    light_set_color_rgb888(settings_backlight_color());
-  } else {
-    light_set_system_color();
-  }
+                     InfoIconSunset, "SET", face_state()->sunset);
 }
 
 static void prv_send_display_state(void) {
@@ -507,17 +376,17 @@ static BacklightStatus prv_set_display_settings(const Tuple *options, const Tupl
     prv_apply_theme();
   }
   if (changes & DISPLAY_HIDE_NOTIFICATIONS) {
-    s_notification_count = NOTIFICATION_COUNT_UNAVAILABLE;
+    face_state_set_notification_count(NOTIFICATION_COUNT_UNAVAILABLE);
     s_notification_setting_pending = true;
     prv_mark_dirty();
   }
   if (changes & (BACKLIGHT_ENABLED | BACKLIGHT_COLOR_MASK)) {
-    prv_apply_backlight();
+    appearance_apply_backlight();
   }
   if (changes & DISPLAY_DATE_FORMAT_MASK) {
     const struct tm *local_time = local_now();
     if (local_time) {
-      prv_update_clock_state(local_time);
+      face_state_update_clock(local_time);
     }
     prv_mark_dirty();
   }
@@ -542,13 +411,13 @@ typedef enum {
 } SunRequestReason;
 
 static void prv_request_sun_times(SunRequestReason reason) {
-  if (s_outbox_busy || s_current_date == 0 ||
-      sun_first_date() == s_current_date ||
+  if (s_outbox_busy || face_state()->current_date == 0 ||
+      sun_first_date() == face_state()->current_date ||
       (reason == SunRequestTick && !connection_service_peek_pebble_app_connection())) {
     return;
   }
   const time_t now = time(NULL);
-  const bool first_today = s_last_sun_request_date != s_current_date;
+  const bool first_today = s_last_sun_request_date != face_state()->current_date;
   const time_t elapsed = now - s_last_sun_request_time;
   // A freshly started phone script has missed any earlier request. Reconnects
   // still wait a little, because an unstable Bluetooth link would otherwise
@@ -564,7 +433,7 @@ static void prv_request_sun_times(SunRequestReason reason) {
   } else if (elapsed >= s_sun_retry_delay) {
     s_sun_retry_delay = SUN_LATER_RETRY_SECONDS;
   }
-  s_last_sun_request_date = s_current_date;
+  s_last_sun_request_date = face_state()->current_date;
   s_last_sun_request_time = now;
 
   DictionaryIterator *iterator;
@@ -598,9 +467,9 @@ static void prv_connection_handler(bool connected) {
 }
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
-  prv_update_clock_state(tick_time);
+  face_state_update_clock(tick_time);
   prv_apply_theme();
-  prv_update_health_state(true, true);
+  face_state_update_health(true, true);
   prv_mark_dirty();
   prv_request_sun_times(SunRequestTick);
   if (s_notification_setting_pending && connection_service_peek_pebble_app_connection()) {
@@ -612,13 +481,13 @@ static void prv_health_handler(HealthEventType event, void *context) {
   const bool all = event == HealthEventSignificantUpdate;
   const bool update_steps = all || event == HealthEventMovementUpdate;
   const bool update_heart = all || event == HealthEventHeartRateUpdate;
-  if ((update_steps || update_heart) && prv_update_health_state(update_steps, update_heart)) {
+  if ((update_steps || update_heart) && face_state_update_health(update_steps, update_heart)) {
     prv_mark_dirty();
   }
 }
 
 static void prv_battery_handler(BatteryChargeState state) {
-  if (prv_update_battery_state(state)) {
+  if (face_state_update_battery(state)) {
     prv_mark_dirty();
   }
 }
@@ -659,7 +528,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Invalid sun data");
     return;
   }
-  if (date != s_current_date) {
+  if (date != face_state()->current_date) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "Sun data date differs from watch date");
     return;
   }
@@ -678,7 +547,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     }
   }
   sun_store(days);
-  prv_refresh_sun_buffers();
+  face_state_refresh_sun();
   prv_apply_theme();
   prv_mark_dirty();
 }
@@ -737,24 +606,24 @@ static void prv_window_unload(Window *window) {
 
 static void prv_will_focus_handler(bool in_focus) {
   if (!in_focus) {
-    s_has_focus = false;
-    prv_apply_backlight();
+    appearance_set_focus(false);
+    appearance_apply_backlight();
   }
 }
 
 static void prv_did_focus_handler(bool in_focus) {
-  s_has_focus = in_focus;
+  appearance_set_focus(in_focus);
   if (in_focus) {
     prv_apply_theme();
   }
-  prv_apply_backlight();
+  appearance_apply_backlight();
 }
 
 static void prv_area_will_change(GRect final_area, void *context) {
   GRect bounds = layer_get_bounds(window_get_root_layer(s_main_window));
   if (!grect_equal(&final_area, &bounds)) {
-    s_area_obstructed = true;
-    prv_apply_backlight();
+    appearance_set_obstructed(true);
+    appearance_apply_backlight();
   }
 }
 
@@ -764,8 +633,8 @@ static void prv_area_did_change(void *context) {
   Layer *root = window_get_root_layer(s_main_window);
   GRect bounds = layer_get_bounds(root);
   GRect area = layer_get_unobstructed_bounds(root);
-  s_area_obstructed = !grect_equal(&bounds, &area);
-  prv_apply_backlight();
+  appearance_set_obstructed(!grect_equal(&bounds, &area));
+  appearance_apply_backlight();
 }
 
 static void prv_init(void) {
@@ -777,12 +646,13 @@ static void prv_init(void) {
   }
   const struct tm *local_time = local_now();
   if (local_time) {
-    prv_update_clock_state(local_time);
+    face_state_update_clock(local_time);
   }
-  prv_update_health_state(true, true);
-  prv_update_battery_state(battery_state_service_peek());
+  face_state_update_health(true, true);
+  face_state_update_battery(battery_state_service_peek());
 
   s_main_window = window_create();
+  appearance_init(s_main_window);
   prv_apply_theme();
   window_set_window_handlers(s_main_window, (WindowHandlers) {
     .load = prv_window_load,
@@ -794,8 +664,8 @@ static void prv_init(void) {
   });
   // The launcher starts the watchface before the opening animation finishes.
   // Set the tint now so the first frame can use it.
-  s_has_focus = true;
-  prv_apply_backlight();
+  appearance_set_focus(true);
+  appearance_apply_backlight();
   window_stack_push(s_main_window, true);
   // Timeline Peek can cover the face without taking its app focus.
   unobstructed_area_service_subscribe((UnobstructedAreaHandlers) {
