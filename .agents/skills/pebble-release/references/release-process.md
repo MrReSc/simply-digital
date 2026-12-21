@@ -56,9 +56,9 @@ state separate from the tracked `pb-emulator.json`. On a headless host, set
 `PYTHONUNBUFFERED=1 pebble logs --emulator emery` to flush messages to the
 captured log.
 
-For the clock area battery indicator, also check the colour change between
-`19` and `20` percent. When testing 12-hour or 24-hour format, set the emulated
-time after changing the format so the display updates.
+For the clock area battery indicator, also check that the `LOW` label appears
+at `9` percent and is absent at `10` percent. When testing 12-hour or 24-hour
+format, set the emulated time after changing the format so the display updates.
 
 ## 4. Capture deterministic Store screenshots
 

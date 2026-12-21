@@ -17,6 +17,11 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.6.2
+
+Shows a LOW label beside the battery icon below 10% charge when the
+notification count is enabled. The battery icon no longer turns red.
+
 ## Release notes for 1.6.1
 
 Restructures the watchface code into smaller modules for easier maintenance.

@@ -2,7 +2,7 @@
   "name": "simply-digital",
   "author": "MrReSc",
   "description": "A retro seven-segment watchface for Pebble Time 2 with automatic themes and custom RGB backlighting.",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "license": "Apache-2.0",
   "keywords": [
     "pebble-app",
