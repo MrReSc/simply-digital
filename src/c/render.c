@@ -219,25 +219,34 @@ static void prv_draw_time(GContext *ctx, GRect area) {
                                 COLON_SIZE, COLON_SIZE), 0, GCornerNone);
 }
 
+// Reversed text sets the small indicators apart from the plain cell labels.
+static void prv_draw_badge(GContext *ctx, const char *text, int x) {
+  graphics_context_set_fill_color(ctx, appearance_foreground());
+  graphics_fill_rect(ctx, GRect(x, TIME_INDICATOR_Y,
+                                pixel_text_width(text) + 2 * TIME_INDICATOR_PADDING,
+                                TIME_INDICATOR_HEIGHT),
+                     0, GCornerNone);
+  pixel_text_draw(ctx, text, GPoint(x + TIME_INDICATOR_PADDING,
+                                    TIME_INDICATOR_Y + TIME_INDICATOR_PADDING),
+                  appearance_background());
+}
+
 static void prv_draw_time_indicators(GContext *ctx, int width) {
   const FaceState *face = face_state();
   if (!settings_notifications_hidden()) {
-    const bool low_battery = face->battery_percent < LOW_BATTERY_PERCENT;
     icon_draw_battery(ctx, GRect(CONTENT_MARGIN, TIME_INDICATOR_Y,
                                  BATTERY_BODY_WIDTH, TIME_INDICATOR_HEIGHT),
-                      face->battery_percent, low_battery ? GColorRed : appearance_foreground());
+                      face->battery_percent, appearance_foreground());
+    // Red is hard to see on the watch, so a label warns about a low charge.
+    if (face->battery_percent < LOW_BATTERY_PERCENT) {
+      prv_draw_badge(ctx, "LOW", CONTENT_MARGIN + BATTERY_BODY_WIDTH +
+                     BATTERY_TERMINAL_WIDTH + LOW_BATTERY_BADGE_GAP);
+    }
   }
 
   const char *indicator = face->ampm[0] == '\0' ? "24H" : face->ampm;
   const int indicator_width = pixel_text_width(indicator) + 2 * TIME_INDICATOR_PADDING;
-  const int indicator_x = width - CONTENT_MARGIN - indicator_width;
-  graphics_context_set_fill_color(ctx, appearance_foreground());
-  graphics_fill_rect(ctx, GRect(indicator_x, TIME_INDICATOR_Y, indicator_width,
-                                TIME_INDICATOR_HEIGHT),
-                     0, GCornerNone);
-  pixel_text_draw(ctx, indicator,
-                  GPoint(indicator_x + TIME_INDICATOR_PADDING,
-                         TIME_INDICATOR_Y + TIME_INDICATOR_PADDING), appearance_background());
+  prv_draw_badge(ctx, indicator, width - CONTENT_MARGIN - indicator_width);
 }
 
 static void prv_draw_info_cells(GContext *ctx, int width, int first_info_y, int second_info_y) {

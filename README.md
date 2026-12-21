@@ -27,10 +27,10 @@ The 5 × 7 pixel labels and weekday, together with the reversed
 The three 32 px status rows use a shared two-column grid. The weekday labels
 the top-right date cell, with a calendar icon beside the numeric date. With
 the notification count enabled, the battery icon sits opposite the time-format
-indicator and turns red below 20% charge. The weekday always uses English
-abbreviations, because the pixel font has no accented letters. The date digits
-keep the same positions in every format, and slashes and dashes are drawn as
-pixel shapes so that they fit the narrow cell.
+indicator. Below 10% charge, a reversed `LOW` label appears beside it. The
+weekday always uses English abbreviations, because the pixel font has no
+accented letters. The date digits keep the same positions in every format, and
+slashes and dashes are drawn as pixel shapes so that they fit the narrow cell.
 
 Timeline Peek covers the lower status rows. This is intentional: the layout
 keeps its fixed grid instead of shrinking, and only the custom backlight tint

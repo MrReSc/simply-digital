@@ -25,6 +25,7 @@ HIDE_NOTIFICATIONS = 1 << 27
 SUN_AREA = (9, 192, 192, 223)
 HEADER_VALUE = (34, 15, 96, 35)
 BATTERY_ICON = (9, 42, 33, 56)
+LOW_BADGE = (34, 42, 58, 56)
 TIME_FORMAT = (166, 42, 192, 56)
 CLOCK_DIGITS = (9, 57, 192, 156)
 STEPS_VALUE = (34, 168, 96, 190)
@@ -154,11 +155,10 @@ def check_forecast(watch, today):
 
 def check_notifications_and_battery(watch):
     def has_warning(frame):
-        icon = frame.crop(BATTERY_ICON)
-        return any(r > 120 and r > 2 * g and r > 2 * b for _, (r, g, b) in icon.getcolors(icon.width * icon.height))
+        return len(frame.crop(LOW_BADGE).getcolors()) > 1
 
     watch.select_display()
-    watch.command('emu-battery', '--percent', 20)
+    watch.command('emu-battery', '--percent', 10)
     watch.message(NOTIFICATION_COUNT=-1)
     empty = pixels(watch.screen('status-without-count'), HEADER_VALUE)
     watch.message(NOTIFICATION_COUNT=0)
@@ -170,9 +170,10 @@ def check_notifications_and_battery(watch):
     watch.message(NOTIFICATION_COUNT=-1)
     watch.screen('status-count-unavailable', lambda frame: pixels(frame, HEADER_VALUE) == empty)
 
-    watch.command('emu-battery', '--percent', 19)
-    watch.screen('battery-low', has_warning)
-    watch.command('emu-battery', '--percent', 20)
+    watch.command('emu-battery', '--percent', 9)
+    low = watch.screen('battery-low', has_warning)
+    assert {color for _, color in low.crop(BATTERY_ICON).getcolors()} == {BLACK, WHITE}, 'The low battery icon is tinted'
+    watch.command('emu-battery', '--percent', 10)
     watch.screen('battery-at-threshold', lambda frame: not has_warning(frame))
 
     watch.select_display(DARK | HIDE_NOTIFICATIONS)
@@ -180,6 +181,9 @@ def check_notifications_and_battery(watch):
     battery_value = pixels(dark, HEADER_VALUE)
     watch.message(NOTIFICATION_COUNT=42)
     assert pixels(watch.screen('status-hidden-count'), HEADER_VALUE) == battery_value, 'A count changed the battery layout'
+    watch.command('emu-battery', '--percent', 9)
+    low = watch.screen('status-battery-low', lambda frame: pixels(frame, HEADER_VALUE) != battery_value)
+    assert not has_warning(low), 'The battery layout shows its percentage and needs no label'
     watch.command('emu-battery', '--percent', 100)
     full = watch.screen('status-full-battery', lambda frame: pixels(frame, HEADER_VALUE) != battery_value)
     battery_value = pixels(full, HEADER_VALUE)
