@@ -9,10 +9,10 @@ static void prv_icon_fill(GContext *ctx, GPoint origin, int x, int y, int w, int
 }
 
 static void prv_draw_steps_icon(GContext *ctx, GPoint origin) {
-  prv_icon_fill(ctx, origin, 1, 3, 3, 5);
-  prv_icon_fill(ctx, origin, 3, 5, 4, 3);
-  prv_icon_fill(ctx, origin, 6, 6, 4, 2);
-  prv_icon_fill(ctx, origin, 1, 9, 10, 2);
+  prv_icon_fill(ctx, origin, 0, 3, 4, 5);
+  prv_icon_fill(ctx, origin, 3, 5, 5, 3);
+  prv_icon_fill(ctx, origin, 7, 6, 4, 2);
+  prv_icon_fill(ctx, origin, 0, 9, ICON_SIZE, 2);
 }
 
 static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
@@ -25,18 +25,11 @@ static void prv_draw_heart_icon(GContext *ctx, GPoint origin) {
 }
 
 static void prv_draw_sun_icon(GContext *ctx, GPoint origin, bool sunrise) {
-  prv_icon_fill(ctx, origin, 7, 5, 3, 1);
-  prv_icon_fill(ctx, origin, 6, 6, 5, 3);
-  prv_icon_fill(ctx, origin, 5, 10, 7, 1);
-  if (sunrise) {
-    prv_icon_fill(ctx, origin, 2, 0, 1, 2);
-    prv_icon_fill(ctx, origin, 1, 2, 3, 1);
-    prv_icon_fill(ctx, origin, 2, 3, 1, 6);
-  } else {
-    prv_icon_fill(ctx, origin, 2, 0, 1, 6);
-    prv_icon_fill(ctx, origin, 1, 6, 3, 1);
-    prv_icon_fill(ctx, origin, 2, 7, 1, 2);
-  }
+  prv_icon_fill(ctx, origin, 6, 4, 4, 1);
+  prv_icon_fill(ctx, origin, 5, 5, 6, 3);
+  prv_icon_fill(ctx, origin, 0, 9, ICON_SIZE, 2);
+  prv_icon_fill(ctx, origin, 1, 0, 2, 8);
+  prv_icon_fill(ctx, origin, 0, sunrise ? 1 : 6, 4, 1);
 }
 
 static void prv_draw_notification_icon(GContext *ctx, GPoint origin, GColor foreground,
