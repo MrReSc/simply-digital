@@ -17,6 +17,12 @@ switch automatically with Quiet Time or sun times, and set a custom backlight
 color in the Pebble app. Shows battery, steps, heart rate, sunrise, sunset and
 an optional Android notification count.
 
+## Release notes for 1.6.3
+
+Widens the gaps between the clock digits so that numbers such as 18 no
+longer run together. The sunrise, sunset and step icons use heavier strokes.
+The settings page uses fewer text sizes and shows the updated watchface.
+
 ## Release notes for 1.6.2
 
 Shows a LOW label beside the battery icon below 10% charge when the
